@@ -1,0 +1,34 @@
+﻿# Secrets & Credentials
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+key.properties
+google-services.json
+GoogleService-Info.plist
+*service-account*.json
+*.bak
+
+# Node / Backend
+**/node_modules/
+**/npm-debug.log*
+
+# Flutter / Dart / Mobile / Desktop
+**/.dart_tool/
+**/.flutter-plugins
+**/.flutter-plugins-dependencies
+**/.packages
+**/.pub-preload-cache/
+**/.pub/
+**/build/
+**/android/.gradle/
+**/android/captures/
+**/android/local.properties
+**/ios/Pods/
+**/ios/.symlinks/
+**/windows/flutter/ephemeral/
+**/linux/flutter/ephemeral/
+**/macos/Flutter/ephemeral/
