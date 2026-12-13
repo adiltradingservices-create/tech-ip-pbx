@@ -1,4 +1,6 @@
-﻿import 'package:flutter/material.dart';
+﻿import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
 import '../config/api_config.dart';
 import '../services/pbx_api_service.dart';
 import '../theme/corporate_theme.dart';
@@ -40,6 +42,83 @@ if (trimmed.contains('token=')) {
   return after.isNotEmpty ? after : null;
 }
 return trimmed;
+}
+
+Future<void> _applyProvisionRaw(String rawValue) async {
+  final token = _extractProvisionToken(rawValue);
+  if (token == null) {
+    setState(() => _error = 'Invalid QR code: missing provisioning token.');
+    return;
+  }
+  setState(() {
+    _loading = true;
+    _error = null;
+  });
+  try {
+    await widget.api.saveToken(token);
+    await widget.api.fetchWorkspaceBootstrap();
+    widget.onAuthenticated();
+  } catch (e) {
+    await widget.api.clearToken();
+    if (mounted) {
+      setState(() {
+        _loading = false;
+        _error = e.toString().replaceFirst('Exception: ', '');
+      });
+    }
+  }
+}
+
+Future<void> _openQrScanner() async {
+  bool handled = false;
+  final scanned = await Navigator.of(context).push<String>(
+    MaterialPageRoute(
+      builder: (scanCtx) => Scaffold(
+        backgroundColor: Colors.black,
+        appBar: AppBar(
+          backgroundColor: Colors.black,
+          foregroundColor: Colors.white,
+          title: const Text('Scan Magic Provision QR'),
+        ),
+        body: Stack(
+          alignment: Alignment.center,
+          children: [
+            MobileScanner(
+              onDetect: (capture) {
+                if (handled) return;
+                for (final barcode in capture.barcodes) {
+                  final raw = barcode.rawValue;
+                  if (raw != null && raw.trim().isNotEmpty) {
+                    handled = true;
+                    Navigator.of(scanCtx).pop(raw.trim());
+                    break;
+                  }
+                }
+              },
+            ),
+            Container(
+              width: 240,
+              height: 240,
+              decoration: BoxDecoration(
+                border: Border.all(color: CorporateTheme.brandCyan, width: 3),
+                borderRadius: BorderRadius.circular(20),
+              ),
+            ),
+            const Positioned(
+              bottom: 36,
+              child: Text(
+                'Point camera at the QR code on your desktop or admin portal',
+                style: TextStyle(color: Colors.white, fontSize: 13),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (scanned != null && scanned.isNotEmpty) {
+    await _applyProvisionRaw(scanned);
+  }
 }
 
 Future<void> _showMagicLinkDialog() async {
@@ -245,10 +324,31 @@ return Scaffold(
                   ),
                 ),
                 const SizedBox(height: 10),
+                if (!kIsWeb &&
+                    (defaultTargetPlatform == TargetPlatform.android ||
+                        defaultTargetPlatform == TargetPlatform.iOS)) ...[
+                  OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      side: const BorderSide(color: CorporateTheme.brandCyan),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    onPressed: _loading ? null : _openQrScanner,
+                    icon: const Icon(
+                      Icons.qr_code_scanner_rounded,
+                      size: 20,
+                      color: CorporateTheme.brandCyan,
+                    ),
+                    label: const Text('Scan Magic QR Code'),
+                  ),
+                  const SizedBox(height: 6),
+                ],
                 TextButton.icon(
                   onPressed: _loading ? null : _showMagicLinkDialog,
-                  icon: const Icon(Icons.qr_code_2_rounded, size: 18),
-                  label: const Text('Use Magic Provision Link / Token'),
+                  icon: const Icon(Icons.link_rounded, size: 18),
+                  label: const Text('Paste Magic Provision Link / Token'),
                 ),
                 const SizedBox(height: 10),
                 const Divider(color: CorporateTheme.borderSubtle),

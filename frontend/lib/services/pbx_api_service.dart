@@ -354,4 +354,33 @@ class PbxApiService {
       };
     }
   }
+
+  Future<void> registerDevicePushToken({
+    required String platform,
+    String? pushToken,
+    String? voipToken,
+    String appVersion = '1.0.0',
+  }) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      var deviceId = prefs.getString('techskoop_pbx_device_id') ?? '';
+      if (deviceId.isEmpty) {
+        deviceId = '${platform}_${DateTime.now().millisecondsSinceEpoch}';
+        await prefs.setString('techskoop_pbx_device_id', deviceId);
+      }
+      await http
+          .post(
+            Uri.parse('${ApiConfig.baseUrl}/push/register'),
+            headers: await _headers(),
+            body: jsonEncode({
+              'device_id': deviceId,
+              'platform': platform,
+              if (pushToken != null && pushToken.isNotEmpty) 'push_token': pushToken,
+              if (voipToken != null && voipToken.isNotEmpty) 'voip_token': voipToken,
+              'app_version': appVersion,
+            }),
+          )
+          .timeout(const Duration(seconds: 8));
+    } catch (_) {}
+  }
 }

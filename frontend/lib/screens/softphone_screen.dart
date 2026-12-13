@@ -34,7 +34,7 @@ class _SoftphoneScreenState extends State<SoftphoneScreen>
   final _dialController = TextEditingController();
   final _wssCtrl = TextEditingController(text: 'wss://pbx.techskoop.my:7443');
   final _domainCtrl =
-      TextEditingController(text: 'techskoopdemol.pbx.techskoop.my');
+      TextEditingController(text: 'pbx.techskoop.my');
   final _extCtrl = TextEditingController(text: '101');
   final _passCtrl = TextEditingController();
   final _webhookCtrl = TextEditingController();
@@ -267,6 +267,100 @@ class _SoftphoneScreenState extends State<SoftphoneScreen>
         _dialController.text += digit;
       });
     }
+  }
+
+  Future<void> _showNetworkSelfTestDialog() async {
+    final sw = Stopwatch()..start();
+    final boot = await widget.api.fetchBootstrap();
+    sw.stop();
+    final rttMs = sw.elapsedMilliseconds;
+    final isReg =
+        widget.sipService.registrationState == RegistrationStateEnum.REGISTERED;
+    final hasIce = boot.iceServers.isNotEmpty;
+    final mos = !isReg
+        ? '1.0 (Offline)'
+        : (rttMs < 150
+            ? '4.4 / 5.0 (HD Voice Ready)'
+            : (rttMs < 350 ? '4.0 / 5.0 (Good)' : '3.3 / 5.0 (High Latency)'));
+
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+        title: const Row(
+          children: [
+            Icon(Icons.network_check_rounded, color: CorporateTheme.brandCyan),
+            SizedBox(width: 10),
+            Text('Network & Echo Self-Test'),
+          ],
+        ),
+        content: SizedBox(
+          width: 400,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(
+                  isReg ? Icons.check_circle : Icons.error_outline,
+                  color: isReg ? Colors.green : Colors.redAccent,
+                ),
+                title: const Text('SIP / WebRTC WSS Registration'),
+                subtitle: Text(
+                  isReg
+                      ? 'Registered on ${boot.sipDomain} (${boot.wssUrl})'
+                      : widget.sipService.statusMessage,
+                ),
+              ),
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(
+                  rttMs < 400 ? Icons.speed : Icons.warning_amber_rounded,
+                  color: rttMs < 400 ? Colors.green : Colors.orange,
+                ),
+                title: Text('API & Bootstrap Latency: $rttMs ms'),
+                subtitle: Text('Estimated Call Quality (MOS): $mos'),
+              ),
+              ListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                leading: Icon(
+                  hasIce ? Icons.security : Icons.warning_amber_rounded,
+                  color: hasIce ? Colors.green : Colors.orange,
+                ),
+                title: const Text('STUN / TURN NAT Traversal'),
+                subtitle: Text(
+                  hasIce
+                      ? '${boot.iceServers.length} ICE server(s) active'
+                      : 'No ICE servers configured',
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Close'),
+          ),
+          FilledButton.icon(
+            onPressed: !isReg
+                ? null
+                : () {
+                    Navigator.of(ctx).pop();
+                    _dialController.text = '*9196';
+                    widget.sipService.dial('*9196');
+                  },
+            icon: const Icon(Icons.hearing_rounded, size: 18),
+            label: const Text('Dial *9196 Echo Test'),
+          ),
+        ],
+      ),
+    );
   }
 
   Future<void> _showSipProvisionSheet() async {
@@ -1025,6 +1119,16 @@ class _SoftphoneScreenState extends State<SoftphoneScreen>
           const SizedBox(width: 6),
           StatusBadge(label: isRegistered ? 'Online' : 'Offline'),
           const SizedBox(width: 4),
+          IconButton(
+            tooltip: '1-Tap Network & Echo Self-Test (*9196)',
+            visualDensity: VisualDensity.compact,
+            onPressed: _showNetworkSelfTestDialog,
+            icon: Icon(
+              Icons.network_check_rounded,
+              color: Colors.white.withValues(alpha: 0.9),
+              size: 19,
+            ),
+          ),
           IconButton(
             tooltip: 'SIP / WSS & CRM Settings',
             visualDensity: VisualDensity.compact,

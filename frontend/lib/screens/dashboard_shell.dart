@@ -1,4 +1,8 @@
-﻿import 'package:flutter/material.dart';
+﻿import 'package:flutter/foundation.dart';
+import 'dart:ui' as ui;
+import 'package:flutter/material.dart';
+import '../services/web_qr_export_stub.dart' if (dart.library.js_interop) '../services/web_qr_export_web.dart';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'package:flutter/services.dart';
 import '../config/api_config.dart';
 import '../services/pbx_api_service.dart';
@@ -26,7 +30,7 @@ class DashboardShell extends StatefulWidget {
   State<DashboardShell> createState() => _DashboardShellState();
 }
 
-class _DashboardShellState extends State<DashboardShell> {
+class _DashboardShellState extends State<DashboardShell> with WidgetsBindingObserver {
   final SipWebRtcService _sipService = SipWebRtcService();
   int _selectedIndex = 0; // 0: Softphone, 1: AI Builder, 2: Overview, 3: Wallboard
   bool _darkMode = false;
@@ -39,6 +43,7 @@ class _DashboardShellState extends State<DashboardShell> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _initSessionData();
   }
 
@@ -112,6 +117,13 @@ class _DashboardShellState extends State<DashboardShell> {
           webrtcConfig: resolvedWebrtc,
           extensionAuth: _extensionAuth!,
         );
+
+        final platformName = kIsWeb
+            ? 'web'
+            : (defaultTargetPlatform == TargetPlatform.android
+                ? 'android'
+                : (defaultTargetPlatform == TargetPlatform.iOS ? 'ios' : 'windows'));
+        widget.api.registerDevicePushToken(platform: platformName);
       }
 
       if (mounted) {
@@ -126,6 +138,89 @@ class _DashboardShellState extends State<DashboardShell> {
       if (mounted) setState(() => _syncing = false);
     }
   }
+
+Future<void> _downloadProvisionQrPng(
+  BuildContext context, {
+  required String magicLink,
+  required String extNum,
+  required String domain,
+}) async {
+  try {
+    const double qrSize = 520;
+    const double pad = 40;
+    const double footerH = 72;
+    const double totalW = qrSize + (pad * 2);
+    const double totalH = qrSize + (pad * 2) + footerH;
+
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(
+      recorder,
+      const Rect.fromLTWH(0, 0, totalW, totalH),
+    );
+
+    // White card background
+    canvas.drawRect(
+      const Rect.fromLTWH(0, 0, totalW, totalH),
+      Paint()..color = Colors.white,
+    );
+
+    // Render QR matrix
+    final painter = QrPainter(
+      data: magicLink,
+      version: QrVersions.auto,
+      gapless: false,
+      eyeStyle: const QrEyeStyle(
+        eyeShape: QrEyeShape.square,
+        color: Color(0xFF0F172A),
+      ),
+      dataModuleStyle: const QrDataModuleStyle(
+        dataModuleShape: QrDataModuleShape.square,
+        color: Color(0xFF0F172A),
+      ),
+    );
+    canvas.save();
+    canvas.translate(pad, pad);
+    painter.paint(canvas, const Size(qrSize, qrSize));
+    canvas.restore();
+
+    // Caption below QR
+    final pb = ui.ParagraphBuilder(
+      ui.ParagraphStyle(
+        textAlign: TextAlign.center,
+        fontSize: 22,
+        fontWeight: FontWeight.w700,
+      ),
+    )
+      ..pushStyle(ui.TextStyle(color: const Color(0xFF0F172A)))
+      ..addText('Techskoop Cloud PBX • Ext $extNum ($domain)');
+    final paragraph = pb.build()
+      ..layout(const ui.ParagraphConstraints(width: totalW - 32));
+    canvas.drawParagraph(paragraph, const Offset(16, qrSize + pad + 14));
+
+    final img = await recorder.endRecording().toImage(
+          totalW.toInt(),
+          totalH.toInt(),
+        );
+    final byteData = await img.toByteData(format: ui.ImageByteFormat.png);
+    if (byteData == null) return;
+
+    final savedLocation = await exportQrPngBytes(
+      byteData.buffer.asUint8List(),
+      'techskoop_pbx_ext_${extNum}_qr.png',
+    );
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('QR PNG exported: $savedLocation')),
+      );
+    }
+  } catch (e) {
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('QR export failed: $e')),
+      );
+    }
+  }
+}
 
 Future<void> _showMagicProvisionDialog(BuildContext context) async {
 final authToken = await widget.api.getToken() ?? '';
@@ -217,11 +312,7 @@ await showDialog<void>(
                 ),
                 child: Column(
                   children: [
-                    const Icon(
-                      Icons.qr_code_rounded,
-                      size: 84,
-                      color: CorporateTheme.brandBlue,
-                    ),
+                    QrImageView(data: magicLink, version: QrVersions.auto, size: 190, backgroundColor: Colors.white, gapless: false),
                     const SizedBox(height: 6),
                     const Text(
                       'Provisioning Deep Link',
@@ -245,6 +336,24 @@ await showDialog<void>(
           ),
         ),
         actions: [
+          OutlinedButton.icon(
+            onPressed: () {
+              final extNum = selectedExt?['extension_number']?.toString() ??
+                  _extensionAuth?['extension_number']?.toString() ??
+                  '101';
+              final domain = selectedExt?['sip_domain']?.toString() ??
+                  _extensionAuth?['sip_domain']?.toString() ??
+                  widget.serverBootstrap.sipDomain;
+              _downloadProvisionQrPng(
+                context,
+                magicLink: magicLink,
+                extNum: extNum,
+                domain: domain,
+              );
+            },
+            icon: const Icon(Icons.download_rounded, size: 17),
+            label: const Text('Download QR PNG'),
+          ),
           TextButton(
             onPressed: () => Navigator.pop(ctx),
             child: const Text('Close'),
