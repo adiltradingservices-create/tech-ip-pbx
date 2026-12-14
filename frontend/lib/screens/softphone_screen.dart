@@ -2084,13 +2084,13 @@ class _SoftphoneScreenState extends State<SoftphoneScreen>
                     child: Row(
                       children: [
                         Expanded(
-                          flex: 3,
                           child: SizedBox(
                             height: 52,
-                            child: FilledButton.icon(
+                            child: FilledButton(
                               style: FilledButton.styleFrom(
                                 backgroundColor: const Color(0xFF16A34A),
                                 disabledBackgroundColor: const Color(0xFFCBD5E1),
+                                padding: const EdgeInsets.symmetric(horizontal: 10),
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(15),
                                 ),
@@ -2099,26 +2099,37 @@ class _SoftphoneScreenState extends State<SoftphoneScreen>
                                   isRegistered && _dialController.text.trim().isNotEmpty
                                       ? () => sip.dial(_dialController.text, video: false)
                                       : null,
-                              icon: const Icon(Icons.call, size: 20),
-                              label: const Text(
-                                'Call',
-                                style: TextStyle(
-                                  fontSize: 15.5,
-                                  fontWeight: FontWeight.w700,
-                                ),
+                              child: const Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.call, size: 19),
+                                  SizedBox(width: 6),
+                                  Flexible(
+                                    child: Text(
+                                      'Call',
+                                      maxLines: 1,
+                                      softWrap: false,
+                                      overflow: TextOverflow.fade,
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),
                         ),
                         const SizedBox(width: 8),
                         Expanded(
-                          flex: 2,
                           child: SizedBox(
                             height: 52,
-                            child: FilledButton.icon(
+                            child: FilledButton(
                               style: FilledButton.styleFrom(
                                 backgroundColor: const Color(0xFF2563EB),
                                 disabledBackgroundColor: const Color(0xFFCBD5E1),
+                                padding: const EdgeInsets.symmetric(horizontal: 10),
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(15),
                                 ),
@@ -2127,13 +2138,24 @@ class _SoftphoneScreenState extends State<SoftphoneScreen>
                                   isRegistered && _dialController.text.trim().isNotEmpty
                                       ? () => sip.dial(_dialController.text, video: true)
                                       : null,
-                              icon: const Icon(Icons.videocam_rounded, size: 20),
-                              label: const Text(
-                                'Video',
-                                style: TextStyle(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w700,
-                                ),
+                              child: const Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Icon(Icons.videocam_rounded, size: 19),
+                                  SizedBox(width: 6),
+                                  Flexible(
+                                    child: Text(
+                                      'Video',
+                                      maxLines: 1,
+                                      softWrap: false,
+                                      overflow: TextOverflow.fade,
+                                      style: TextStyle(
+                                        fontSize: 15,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                           ),

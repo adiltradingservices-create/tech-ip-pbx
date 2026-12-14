@@ -387,39 +387,78 @@ class SipWebRtcService extends ChangeNotifier implements SipUaHelperListener {
     _helper.start(settings);
   }
 
+  Future<MediaStream?> _acquireCallMediaStream({required bool video}) async {
+    try {
+      final stream = await navigator.mediaDevices.getUserMedia(<String, dynamic>{
+        'audio': true,
+        'video': video
+            ? <String, dynamic>{
+                'facingMode': 'user',
+                'width': <String, dynamic>{'ideal': 1280},
+                'height': <String, dynamic>{'ideal': 720},
+              }
+            : false,
+      });
+      if (video) {
+        _localMediaStream = stream;
+        if (_renderersInitialized) {
+          localRenderer.srcObject = stream;
+        }
+      }
+      return stream;
+    } catch (e) {
+      debugPrint('getUserMedia(video: $video) error: $e');
+      return null;
+    }
+  }
+
   Future<void> dial(String targetNumber, {bool video = false}) async {
     final clean = targetNumber.trim();
     if (clean.isEmpty) return;
+    MediaStream? preStream;
     if (video) {
       await ensureVideoRenderers();
+      preStream = await _acquireCallMediaStream(video: true);
     }
+    final effectiveVideo = video && (preStream != null && preStream.getVideoTracks().isNotEmpty);
     isIncomingCall = false;
     isOutgoingRinging = false;
     isCallConnected = false;
     isOnHold = false;
-    isVideoCall = video;
+    isVideoCall = effectiveVideo;
     isCameraMuted = false;
     isScreenSharing = false;
-    callStatusLabel = video ? 'Video Calling...' : 'Calling...';
+    callStatusLabel = effectiveVideo ? 'Video Calling...' : 'Calling...';
     remoteIdentity = clean;
     _currentCallStart = DateTime.now();
     _currentCallAnsweredAt = null;
     _currentCallDirection = 'outbound';
     _currentCallPeer = clean;
     _currentCallRecorded = false;
-    _helper.call(clean, voiceOnly: !video);
+    await _helper.call(
+      clean,
+      voiceOnly: !effectiveVideo,
+      mediaStream: preStream,
+    );
     notifyListeners();
   }
 
   Future<void> answer({bool video = false}) async {
     _stopIncomingAlert();
+    MediaStream? preStream;
     if (video) {
       await ensureVideoRenderers();
+      preStream = await _acquireCallMediaStream(video: true);
     }
-    isVideoCall = video;
+    final effectiveVideo = video && (preStream != null && preStream.getVideoTracks().isNotEmpty);
+    isVideoCall = effectiveVideo;
     isCameraMuted = false;
     isScreenSharing = false;
-    activeCall?.answer(_helper.buildCallOptions(!video));
+    final opts = _helper.buildCallOptions(!effectiveVideo);
+    if (preStream != null) {
+      opts['mediaStream'] = preStream;
+    }
+    activeCall?.answer(opts);
     notifyListeners();
   }
 
