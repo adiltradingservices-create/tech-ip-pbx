@@ -73,6 +73,27 @@ class SipWebRtcService extends ChangeNotifier implements SipUaHelperListener {
   bool isCallConnected = false;
   String callStatusLabel = '';
 
+  final RTCVideoRenderer localRenderer = RTCVideoRenderer();
+  final RTCVideoRenderer remoteRenderer = RTCVideoRenderer();
+  bool _renderersInitialized = false;
+  MediaStream? _localMediaStream;
+  MediaStream? _remoteMediaStream;
+  MediaStream? _screenShareStream;
+  bool isVideoCall = false;
+  bool isCameraMuted = false;
+  bool isScreenSharing = false;
+  bool get hasLocalVideo =>
+      _localMediaStream != null && _localMediaStream!.getVideoTracks().isNotEmpty;
+  bool get hasRemoteVideo =>
+      _remoteMediaStream != null && _remoteMediaStream!.getVideoTracks().isNotEmpty;
+
+  Future<void> ensureVideoRenderers() async {
+    if (_renderersInitialized) return;
+    await localRenderer.initialize();
+    await remoteRenderer.initialize();
+    _renderersInitialized = true;
+  }
+
   final List<CallLogEntry> _callHistory = [];
   List<CallLogEntry> get callHistory => List.unmodifiable(_callHistory);
 
@@ -360,27 +381,150 @@ class SipWebRtcService extends ChangeNotifier implements SipUaHelperListener {
     _helper.start(settings);
   }
 
-  void dial(String targetNumber) {
+  Future<void> dial(String targetNumber, {bool video = false}) async {
     final clean = targetNumber.trim();
     if (clean.isEmpty) return;
+    if (video) {
+      await ensureVideoRenderers();
+    }
     isIncomingCall = false;
     isOutgoingRinging = false;
     isCallConnected = false;
     isOnHold = false;
-    callStatusLabel = 'Calling...';
+    isVideoCall = video;
+    isCameraMuted = false;
+    isScreenSharing = false;
+    callStatusLabel = video ? 'Video Calling...' : 'Calling...';
     remoteIdentity = clean;
     _currentCallStart = DateTime.now();
     _currentCallAnsweredAt = null;
     _currentCallDirection = 'outbound';
     _currentCallPeer = clean;
     _currentCallRecorded = false;
-    _helper.call(clean, voiceOnly: true);
+    _helper.call(clean, voiceOnly: !video);
     notifyListeners();
   }
 
-  void answer() {
+  Future<void> answer({bool video = false}) async {
     _stopIncomingAlert();
-    activeCall?.answer(_helper.buildCallOptions(true));
+    if (video) {
+      await ensureVideoRenderers();
+    }
+    isVideoCall = video;
+    isCameraMuted = false;
+    isScreenSharing = false;
+    activeCall?.answer(_helper.buildCallOptions(!video));
+    notifyListeners();
+  }
+
+  void toggleCameraMute() {
+    final tracks = _localMediaStream?.getVideoTracks() ?? const <MediaStreamTrack>[];
+    if (tracks.isEmpty) return;
+    isCameraMuted = !isCameraMuted;
+    for (final t in tracks) {
+      t.enabled = !isCameraMuted;
+    }
+    notifyListeners();
+  }
+
+  Future<void> switchCamera() async {
+    final tracks = _localMediaStream?.getVideoTracks() ?? const <MediaStreamTrack>[];
+    if (tracks.isEmpty || kIsWeb) return;
+    try {
+      await Helper.switchCamera(tracks.first);
+    } catch (e) {
+      debugPrint('Switch camera error: $e');
+    }
+  }
+
+  Future<void> toggleScreenShare() async {
+    final pc = activeCall?.peerConnection;
+    if (pc == null) return;
+    await ensureVideoRenderers();
+
+    if (isScreenSharing) {
+      await _stopScreenShareAndRestoreCamera();
+      notifyListeners();
+      return;
+    }
+
+    try {
+      final displayStream = await navigator.mediaDevices.getDisplayMedia(<String, dynamic>{
+        'video': true,
+        'audio': false,
+      });
+      final screenTracks = displayStream.getVideoTracks();
+      if (screenTracks.isEmpty) return;
+
+      final screenTrack = screenTracks.first;
+      _screenShareStream = displayStream;
+      isScreenSharing = true;
+      isVideoCall = true;
+      localRenderer.srcObject = displayStream;
+
+      final senders = await pc.getSenders();
+      RTCRtpSender? videoSender;
+      for (final s in senders) {
+        if (s.track?.kind == 'video') {
+          videoSender = s;
+          break;
+        }
+      }
+      if (videoSender != null) {
+        await videoSender.replaceTrack(screenTrack);
+      } else {
+        await pc.addTrack(screenTrack, displayStream);
+      }
+
+      screenTrack.onEnded = () async {
+        await _stopScreenShareAndRestoreCamera();
+        notifyListeners();
+      };
+      notifyListeners();
+    } catch (e) {
+      debugPrint('Screen share error: $e');
+    }
+  }
+
+  Future<void> _stopScreenShareAndRestoreCamera() async {
+    try {
+      _screenShareStream?.getTracks().forEach((t) => t.stop());
+      await _screenShareStream?.dispose();
+    } catch (_) {}
+    _screenShareStream = null;
+    isScreenSharing = false;
+
+    final pc = activeCall?.peerConnection;
+    final camTracks = _localMediaStream?.getVideoTracks() ?? const <MediaStreamTrack>[];
+    if (pc != null && camTracks.isNotEmpty) {
+      final senders = await pc.getSenders();
+      for (final s in senders) {
+        if (s.track?.kind == 'video') {
+          await s.replaceTrack(camTracks.first);
+          break;
+        }
+      }
+      localRenderer.srcObject = _localMediaStream;
+    } else if (_renderersInitialized) {
+      localRenderer.srcObject = null;
+    }
+  }
+
+  Future<void> _clearVideoStreams() async {
+    try {
+      _screenShareStream?.getTracks().forEach((t) => t.stop());
+      await _screenShareStream?.dispose();
+    } catch (_) {}
+    _screenShareStream = null;
+    _localMediaStream = null;
+    _remoteMediaStream = null;
+    isVideoCall = false;
+    isCameraMuted = false;
+    isScreenSharing = false;
+    if (_renderersInitialized) {
+      localRenderer.srcObject = null;
+      remoteRenderer.srcObject = null;
+    }
   }
 
   void hangup() {
@@ -495,6 +639,29 @@ class SipWebRtcService extends ChangeNotifier implements SipUaHelperListener {
     final bool wasIncoming = isIncomingCall;
     debugPrint('SIP callStateChanged: dir=${call.direction} state=${state.state.name}');
 
+    if (state.state == CallStateEnum.STREAM && state.stream != null) {
+      final stream = state.stream!;
+      final orig = (state.originator?.toString() ?? '').toLowerCase();
+      ensureVideoRenderers().then((_) {
+        if (orig == 'local') {
+          _localMediaStream = stream;
+          if (!isScreenSharing) {
+            localRenderer.srcObject = stream;
+          }
+          if (stream.getVideoTracks().isNotEmpty) {
+            isVideoCall = true;
+          }
+        } else {
+          _remoteMediaStream = stream;
+          remoteRenderer.srcObject = stream;
+          if (stream.getVideoTracks().isNotEmpty) {
+            isVideoCall = true;
+          }
+        }
+        notifyListeners();
+      });
+    }
+
     if (state.state == CallStateEnum.STREAM ||
         state.state == CallStateEnum.CALL_INITIATION) {
       if (_currentCallStart == null) {
@@ -559,6 +726,7 @@ class SipWebRtcService extends ChangeNotifier implements SipUaHelperListener {
             : (state.state == CallStateEnum.FAILED ? 'failed' : 'unanswered'),
       );
       _resetAudioRouting();
+      _clearVideoStreams();
       activeCall = null;
       isMuted = false;
       isOnHold = false;
@@ -598,6 +766,7 @@ class SipWebRtcService extends ChangeNotifier implements SipUaHelperListener {
   @override
   void dispose() {
     _stopIncomingAlert();
+    if (_renderersInitialized) { localRenderer.dispose(); remoteRenderer.dispose(); }
     _helper.removeSipUaHelperListener(this);
     super.dispose();
   }

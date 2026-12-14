@@ -1806,6 +1806,30 @@ class _SoftphoneScreenState extends State<SoftphoneScreen>
                   active: false,
                   onTap: _showTransferDialog,
                 ),
+                if (sip.hasLocalVideo && !sip.isScreenSharing)
+                  _CallActionPod(
+                    icon: sip.isCameraMuted
+                        ? Icons.videocam_off_rounded
+                        : Icons.videocam_rounded,
+                    label: sip.isCameraMuted ? 'Cam Off' : 'Cam On',
+                    active: sip.isCameraMuted,
+                    onTap: sip.toggleCameraMute,
+                  ),
+                if (sip.hasLocalVideo && !sip.isScreenSharing && !kIsWeb && !Platform.isWindows)
+                  _CallActionPod(
+                    icon: Icons.cameraswitch_rounded,
+                    label: 'Flip Cam',
+                    active: false,
+                    onTap: sip.switchCamera,
+                  ),
+                _CallActionPod(
+                  icon: sip.isScreenSharing
+                      ? Icons.stop_screen_share_rounded
+                      : Icons.screen_share_rounded,
+                  label: sip.isScreenSharing ? 'Stop Share' : 'Share Screen',
+                  active: sip.isScreenSharing,
+                  onTap: sip.toggleScreenShare,
+                ),
                 _CallActionPod(
                   icon: Icons.dialpad,
                   label: 'Keypad',
@@ -1855,14 +1879,26 @@ class _SoftphoneScreenState extends State<SoftphoneScreen>
                   heroTag: 'answer_btn',
                   backgroundColor: const Color(0xFF16A34A),
                   foregroundColor: Colors.white,
-                  onPressed: sip.answer,
+                  onPressed: () => sip.answer(video: false),
                   icon: const Icon(Icons.call),
                   label: const Text(
-                    'Answer',
+                    'Audio',
                     style: TextStyle(fontWeight: FontWeight.w700),
                   ),
                 ),
-                const SizedBox(width: 14),
+                const SizedBox(width: 10),
+                FloatingActionButton.extended(
+                  heroTag: 'answer_video_btn',
+                  backgroundColor: const Color(0xFF2563EB),
+                  foregroundColor: Colors.white,
+                  onPressed: () => sip.answer(video: true),
+                  icon: const Icon(Icons.videocam_rounded),
+                  label: const Text(
+                    'Video',
+                    style: TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                ),
+                const SizedBox(width: 10),
               ],
               FloatingActionButton.extended(
                 heroTag: 'hangup_btn',
@@ -2017,27 +2053,64 @@ class _SoftphoneScreenState extends State<SoftphoneScreen>
                 Expanded(
                   child: SizedBox(
                     height: 52,
-                    child: FilledButton.icon(
-                      style: FilledButton.styleFrom(
-                        backgroundColor: const Color(0xFF16A34A),
-                        disabledBackgroundColor: const Color(0xFFCBD5E1),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(15),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          flex: 3,
+                          child: SizedBox(
+                            height: 52,
+                            child: FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: const Color(0xFF16A34A),
+                                disabledBackgroundColor: const Color(0xFFCBD5E1),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(15),
+                                ),
+                              ),
+                              onPressed:
+                                  isRegistered && _dialController.text.trim().isNotEmpty
+                                      ? () => sip.dial(_dialController.text, video: false)
+                                      : null,
+                              icon: const Icon(Icons.call, size: 20),
+                              label: const Text(
+                                'Call',
+                                style: TextStyle(
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
-                      onPressed:
-                          isRegistered && _dialController.text.trim().isNotEmpty
-                              ? () => sip.dial(_dialController.text)
-                              : null,
-                      icon: const Icon(Icons.call, size: 21),
-                      label: const Text(
-                        'Place Call',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: 0.3,
+                        const SizedBox(width: 8),
+                        Expanded(
+                          flex: 2,
+                          child: SizedBox(
+                            height: 52,
+                            child: FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                backgroundColor: const Color(0xFF2563EB),
+                                disabledBackgroundColor: const Color(0xFFCBD5E1),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(15),
+                                ),
+                              ),
+                              onPressed:
+                                  isRegistered && _dialController.text.trim().isNotEmpty
+                                      ? () => sip.dial(_dialController.text, video: true)
+                                      : null,
+                              icon: const Icon(Icons.videocam_rounded, size: 20),
+                              label: const Text(
+                                'Video',
+                                style: TextStyle(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
+                      ],
                     ),
                   ),
                 ),
