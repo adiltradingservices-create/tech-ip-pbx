@@ -1,4 +1,5 @@
-﻿import 'package:flutter/foundation.dart';
+﻿import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/foundation.dart';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import '../services/web_qr_export_stub.dart' if (dart.library.js_interop) '../services/web_qr_export_web.dart';
@@ -53,8 +54,15 @@ class _DashboardShellState extends State<DashboardShell> with WidgetsBindingObse
       Map<String, dynamic>? ext;
       Map<String, dynamic>? webrtc;
 
+      final prefs = await SharedPreferences.getInstance();
+      final boundExt = (prefs.getString('techskoop_bound_extension') ?? '').trim();
+      final boundDomain = (prefs.getString('techskoop_bound_domain') ?? '').trim();
+
       try {
-        final rtc = await widget.api.fetchWebRtcConfig();
+        final rtc = await widget.api.fetchWebRtcConfig(
+          extension: boundExt.isNotEmpty ? boundExt : null,
+          sipDomain: boundDomain.isNotEmpty ? boundDomain : null,
+        );
         if (rtc['extension'] is Map<String, dynamic>) {
           ext = Map<String, dynamic>.from(rtc['extension'] as Map);
         }
@@ -67,9 +75,28 @@ class _DashboardShellState extends State<DashboardShell> with WidgetsBindingObse
       final tenants = await widget.api.fetchTenants();
       final extensions = await widget.api.fetchExtensions();
 
-      // Prefer extension matching serverBootstrap.sipDomain (pbx.techskoop.my)
+      // If a Magic QR bound a specific extension (e.g. 102 or 103), honor it first
+      if (boundExt.isNotEmpty && extensions.isNotEmpty) {
+        for (final item in extensions) {
+          if (item is Map) {
+            final m = Map<String, dynamic>.from(item);
+            if (m['extension_number']?.toString().trim() == boundExt &&
+                (m['sip_password']?.toString() ?? '').isNotEmpty) {
+              if (boundDomain.isEmpty ||
+                  m['sip_domain']?.toString().trim() == boundDomain) {
+                ext = m;
+                break;
+              }
+            }
+          }
+        }
+      }
+
+      // Otherwise prefer extension matching serverBootstrap.sipDomain (pbx.techskoop.my)
       if (ext == null && extensions.isNotEmpty) {
-        final preferredDomain = widget.serverBootstrap.sipDomain.trim();
+        final preferredDomain = boundDomain.isNotEmpty
+            ? boundDomain
+            : widget.serverBootstrap.sipDomain.trim();
         Map<String, dynamic>? chosen;
         for (final item in extensions) {
           if (item is Map) {

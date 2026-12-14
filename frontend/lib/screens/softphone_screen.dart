@@ -1361,21 +1361,37 @@ class _SoftphoneScreenState extends State<SoftphoneScreen>
                             },
                             icon: const Icon(Icons.phone_forwarded, size: 17),
                           )
-                        else if (!isSelf)
+                        else if (!isSelf) ...[
                           IconButton.filled(
                             visualDensity: VisualDensity.compact,
                             style: IconButton.styleFrom(
                               backgroundColor: const Color(0xFF16A34A),
                             ),
-                            tooltip: 'Call $name',
+                            tooltip: 'Voice Call $name',
                             onPressed: isRegistered && sip.activeCall == null
                                 ? () {
-                                    sip.dial(extNum);
+                                    sip.dial(extNum, video: false);
                                     onActionComplete?.call();
                                   }
                                 : null,
                             icon: const Icon(Icons.call, size: 17),
                           ),
+                          const SizedBox(width: 6),
+                          IconButton.filled(
+                            visualDensity: VisualDensity.compact,
+                            style: IconButton.styleFrom(
+                              backgroundColor: const Color(0xFF2563EB),
+                            ),
+                            tooltip: 'HD Video Call $name',
+                            onPressed: isRegistered && sip.activeCall == null
+                                ? () {
+                                    sip.dial(extNum, video: true);
+                                    onActionComplete?.call();
+                                  }
+                                : null,
+                            icon: const Icon(Icons.videocam_rounded, size: 17),
+                          ),
+                        ],
                       ],
                     ),
                   );
@@ -2260,6 +2276,7 @@ class _SoftphoneScreenState extends State<SoftphoneScreen>
             Row(
               children: [
                 Expanded(
+                  flex: 3,
                   child: SizedBox(
                     height: 48,
                     child: FilledButton.icon(
@@ -2272,15 +2289,42 @@ class _SoftphoneScreenState extends State<SoftphoneScreen>
                       ),
                       onPressed:
                           isRegistered && _dialController.text.trim().isNotEmpty
-                              ? () => sip.dial(_dialController.text)
+                              ? () => sip.dial(_dialController.text, video: false)
                               : null,
-                      icon: const Icon(Icons.call, size: 20),
+                      icon: const Icon(Icons.call, size: 19),
                       label: const Text(
-                        'Place Call',
+                        'Call',
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w700,
-                          letterSpacing: 0.3,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  flex: 2,
+                  child: SizedBox(
+                    height: 48,
+                    child: FilledButton.icon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF2563EB),
+                        disabledBackgroundColor: const Color(0xFFCBD5E1),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      onPressed:
+                          isRegistered && _dialController.text.trim().isNotEmpty
+                              ? () => sip.dial(_dialController.text, video: true)
+                              : null,
+                      icon: const Icon(Icons.videocam_rounded, size: 19),
+                      label: const Text(
+                        'Video',
+                        style: TextStyle(
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
                     ),

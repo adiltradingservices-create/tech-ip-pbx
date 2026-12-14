@@ -1,4 +1,5 @@
-﻿import 'package:flutter/foundation.dart';
+﻿import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 import '../config/api_config.dart';
@@ -50,11 +51,27 @@ Future<void> _applyProvisionRaw(String rawValue) async {
     setState(() => _error = 'Invalid QR code: missing provisioning token.');
     return;
   }
+  final parsedUri = Uri.tryParse(rawValue.trim());
+  final qrExt = parsedUri?.queryParameters['ext']?.trim() ?? '';
+  final qrDomain = parsedUri?.queryParameters['domain']?.trim() ?? '';
+
   setState(() {
     _loading = true;
     _error = null;
   });
   try {
+    final prefs = await SharedPreferences.getInstance();
+    if (qrExt.isNotEmpty) {
+      await prefs.setString('techskoop_bound_extension', qrExt);
+    } else {
+      await prefs.remove('techskoop_bound_extension');
+    }
+    if (qrDomain.isNotEmpty) {
+      await prefs.setString('techskoop_bound_domain', qrDomain);
+    } else {
+      await prefs.remove('techskoop_bound_domain');
+    }
+
     await widget.api.saveToken(token);
     await widget.api.fetchWorkspaceBootstrap();
     widget.onAuthenticated();
@@ -213,7 +230,7 @@ setState(() {
   _error = null;
 });
 try {
-  await widget.api.login(_emailCtrl.text, _passCtrl.text);
+  final prefs = await SharedPreferences.getInstance(); await prefs.remove('techskoop_bound_extension'); await prefs.remove('techskoop_bound_domain'); await widget.api.login(_emailCtrl.text, _passCtrl.text);
   widget.onAuthenticated();
 } catch (e) {
   setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
