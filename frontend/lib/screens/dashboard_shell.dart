@@ -55,6 +55,14 @@ class _DashboardShellState extends State<DashboardShell> with WidgetsBindingObse
       Map<String, dynamic>? webrtc;
 
       final prefs = await SharedPreferences.getInstance();
+      final urlExt = (Uri.base.queryParameters['ext'] ?? '').trim();
+      final urlDomain = (Uri.base.queryParameters['domain'] ?? '').trim();
+      if (urlExt.isNotEmpty) {
+        await prefs.setString('techskoop_bound_extension', urlExt);
+      }
+      if (urlDomain.isNotEmpty) {
+        await prefs.setString('techskoop_bound_domain', urlDomain);
+      }
       final boundExt = (prefs.getString('techskoop_bound_extension') ?? '').trim();
       final boundDomain = (prefs.getString('techskoop_bound_domain') ?? '').trim();
 
@@ -430,6 +438,13 @@ void dispose() {
         extensionAuth: _extensionAuth,
         extensions: _extensions,
         onSyncRequested: _initSessionData,
+        onExtensionChanged: (nextAuth) {
+          if (mounted) {
+            setState(() {
+              _extensionAuth = nextAuth;
+            });
+          }
+        },
       ),
       AiOnboardingScreen(api: widget.api, onProvisioned: _initSessionData),
       _buildExecutiveOverview(context, profile, activeDomain),
@@ -503,7 +518,7 @@ void dispose() {
                       ),
                       IconButton(
                         tooltip: 'Sign Out',
-                        onPressed: widget.onLogout,
+                        onPressed: () async { final p = await SharedPreferences.getInstance(); await p.remove('techskoop_bound_extension'); await p.remove('techskoop_bound_domain'); widget.onLogout(); },
                         icon: const Icon(Icons.logout_rounded),
                       ),
                     ],
@@ -850,7 +865,7 @@ void dispose() {
                     IconButton(
                       tooltip: 'Sign Out',
                       visualDensity: VisualDensity.compact,
-                      onPressed: widget.onLogout,
+                      onPressed: () async { final p = await SharedPreferences.getInstance(); await p.remove('techskoop_bound_extension'); await p.remove('techskoop_bound_domain'); widget.onLogout(); },
                       icon: Icon(
                         Icons.logout_rounded,
                         size: 18,

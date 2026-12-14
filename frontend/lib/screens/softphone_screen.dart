@@ -1,4 +1,5 @@
-﻿import 'dart:async';
+﻿import 'package:shared_preferences/shared_preferences.dart';
+import 'dart:async';
 import 'dart:io' if (dart.library.js_interop) '../services/web_process_stub.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -15,6 +16,7 @@ class SoftphoneScreen extends StatefulWidget {
   final Map<String, dynamic>? extensionAuth;
   final List<dynamic> extensions;
   final VoidCallback? onSyncRequested;
+  final void Function(Map<String, dynamic>)? onExtensionChanged;
 
   const SoftphoneScreen({
     super.key,
@@ -23,6 +25,7 @@ class SoftphoneScreen extends StatefulWidget {
     this.extensionAuth,
     this.extensions = const [],
     this.onSyncRequested,
+    this.onExtensionChanged,
   });
 
   @override
@@ -232,7 +235,7 @@ class _SoftphoneScreenState extends State<SoftphoneScreen>
     }
   }
 
-  void _connectManualSip() {
+  Future<void> _connectManualSip() async {
     final extNum = _extCtrl.text.trim();
     final sipPass = _passCtrl.text.trim();
     final domain = _domainCtrl.text.trim();
@@ -240,6 +243,19 @@ class _SoftphoneScreenState extends State<SoftphoneScreen>
     if (extNum.isEmpty || sipPass.isEmpty || domain.isEmpty || wss.isEmpty) {
       return;
     }
+
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString('techskoop_bound_extension', extNum);
+    await prefs.setString('techskoop_bound_domain', domain);
+
+    final nextAuth = <String, dynamic>{
+      'extension_number': extNum,
+      'sip_password': sipPass,
+      'sip_domain': domain,
+      'display_name': 'Ext $extNum',
+    };
+
+    widget.onExtensionChanged?.call(nextAuth);
 
     widget.sipService.connectFromProvisionedConfig(
       webrtcConfig: {
@@ -251,11 +267,7 @@ class _SoftphoneScreenState extends State<SoftphoneScreen>
           }
         ],
       },
-      extensionAuth: {
-        'extension_number': extNum,
-        'sip_password': sipPass,
-        'display_name': 'Ext $extNum',
-      },
+      extensionAuth: nextAuth,
     );
   }
 

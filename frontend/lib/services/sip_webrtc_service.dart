@@ -363,6 +363,12 @@ class SipWebRtcService extends ChangeNotifier implements SipUaHelperListener {
     if (alreadyLive) {
       return;
     }
+    if (_activeSessionKey != null && _activeSessionKey != sessionKey) {
+      try {
+        _helper.stop();
+      } catch (_) {}
+      registrationState = RegistrationStateEnum.NONE;
+    }
     _activeSessionKey = sessionKey;
 
     final settings = UaSettings()
