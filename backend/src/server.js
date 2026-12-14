@@ -12,6 +12,7 @@ const aiRoutes = require('./routes/ai');
 const resellerRoutes = require('./routes/resellers');
 const saasHookRoutes = require('./routes/saasHooks');
 const phase2SoftphoneRoutes = require('./routes/phase2_softphone');
+const livekitRoutes = require('./routes/livekit');
 
 const app = express();
 app.use(helmet());
@@ -69,6 +70,7 @@ status: 'ok',
 service: 'techskoop-api',
 sip_domain: sipDomain,
 wss_url: wssUrl,
+livekit_url: (process.env.LIVEKIT_URL || 'wss://livekit.techskoop.my').trim(),
 ice_servers: iceServers,
 app_version: {
   latest: process.env.LATEST_APP_VERSION || '1.0.0',
@@ -443,6 +445,7 @@ app.use('/v1/ai', aiRoutes);
 app.use('/v1/resellers', resellerRoutes);
 app.use('/v1', saasHookRoutes);
 app.use('/v1', phase2SoftphoneRoutes);
+app.use('/v1/livekit', livekitRoutes);
 
 const port = Number(process.env.PORT) || 4000;
 app.listen(port, async () => {

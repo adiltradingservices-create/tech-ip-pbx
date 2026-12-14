@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:sip_ua/sip_ua.dart';
 import '../services/pbx_api_service.dart';
 import '../services/sip_webrtc_service.dart';
+import '../widgets/livekit_video_room_sheet.dart';
 import '../theme/corporate_theme.dart';
 import 'recents_screen.dart';
 import 'voicemail_inbox_view.dart';
@@ -59,6 +60,245 @@ class _SoftphoneScreenState extends State<SoftphoneScreen>
   String? _lookedUpPeer;
   Map<String, dynamic>? _callerCrmInfo;
 
+
+  Future<void> _openLiveKitRoom({
+    required String roomName,
+    required String peerLabel,
+    String? notifyExtension,
+    bool isOutgoingCall = false,
+  }) async {
+    final myExt = _extCtrl.text.trim().isNotEmpty ? _extCtrl.text.trim() : '101';
+    final res = await widget.api.requestLiveKitToken(
+      roomName: roomName,
+      participantIdentity: myExt,
+      participantName: 'Ext $myExt',
+    );
+    final token = (res['token'] ?? '').toString();
+    final url = (res['url'] ?? 'wss://livekit.techskoop.my').toString();
+    if (token.isEmpty) throw Exception('Empty LiveKit token returned');
+
+    if (notifyExtension != null && notifyExtension.isNotEmpty) {
+      widget.sipService.sendLiveKitSignal(notifyExtension, {
+        'type': 'livekit_invite',
+        'room': roomName,
+        'from': myExt,
+      });
+    }
+
+    final ctrl = LiveKitRoomController();
+    _activeLiveKitController = ctrl;
+    _activeLiveKitRoom = roomName;
+    if (!mounted) return;
+    try {
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (_) => LiveKitVideoRoomSheet(
+            url: url,
+            token: token,
+            roomName: roomName,
+            peerLabel: peerLabel,
+            isOutgoingCall: isOutgoingCall,
+            controller: ctrl,
+            onHangupSignal: (notifyExtension != null && notifyExtension.isNotEmpty)
+                ? () {
+                    widget.sipService.sendLiveKitSignal(notifyExtension, {
+                      'type': 'livekit_hangup',
+                      'room': roomName,
+                      'from': myExt,
+                    });
+                  }
+                : null,
+          ),
+        ),
+      );
+    } finally {
+      if (_activeLiveKitRoom == roomName) {
+        _activeLiveKitController = null;
+        _activeLiveKitRoom = null;
+      }
+    }
+  }
+
+  Future<void> _startLiveKitVideoCall(String targetExt) async {
+    final cleanTarget = targetExt.trim();
+    if (cleanTarget.isEmpty) return;
+    final myExt = _extCtrl.text.trim().isNotEmpty ? _extCtrl.text.trim() : '101';
+    final roomName = 'ts_vid_${myExt}_${cleanTarget}_${DateTime.now().millisecondsSinceEpoch}';
+    try {
+      await _openLiveKitRoom(
+        roomName: roomName,
+        peerLabel: 'Ext $cleanTarget',
+        notifyExtension: cleanTarget,
+        isOutgoingCall: true,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('HD Video error: $e')),
+      );
+    }
+  }
+
+  Future<void> _upgradeActiveCallToLiveKitVideo(SipWebRtcService sip) async {
+    final peer = sip.remoteIdentity.trim();
+    if (peer.isEmpty) return;
+    final myExt = _extCtrl.text.trim().isNotEmpty ? _extCtrl.text.trim() : '101';
+    final roomName = 'ts_esc_${myExt}_${peer}_${DateTime.now().millisecondsSinceEpoch}';
+    try {
+      sip.hangup();
+      await _openLiveKitRoom(
+        roomName: roomName,
+        peerLabel: 'Ext $peer',
+        notifyExtension: peer,
+        isOutgoingCall: true,
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Video upgrade error: $e')),
+      );
+    }
+  }
+
+  Future<void> _showVideoMeetingHubDialog() async {
+    final roomCtrl = TextEditingController();
+    final myExt = _extCtrl.text.trim().isNotEmpty ? _extCtrl.text.trim() : '101';
+    final action = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Row(
+          children: [
+            Icon(Icons.video_call_rounded, color: Color(0xFF2563EB)),
+            SizedBox(width: 8),
+            Text('HD Video Meeting Room'),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text(
+              'Start an instant multi-party LiveKit HD video room or enter an existing Room ID to join.',
+              style: TextStyle(fontSize: 13),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: roomCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Room ID (leave blank for instant room)',
+                hintText: 'e.g. ts_meet_101_...',
+                prefixIcon: Icon(Icons.meeting_room_rounded),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Cancel'),
+          ),
+          FilledButton.icon(
+            onPressed: () => Navigator.of(ctx).pop('go'),
+            icon: const Icon(Icons.videocam_rounded, size: 18),
+            label: const Text('Launch Room'),
+          ),
+        ],
+      ),
+    );
+    if (action != 'go' || !mounted) return;
+    final customRoom = roomCtrl.text.trim().replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '');
+    final roomName = customRoom.isNotEmpty
+        ? customRoom
+        : 'ts_meet_${myExt}_${DateTime.now().millisecondsSinceEpoch}';
+    try {
+      await _openLiveKitRoom(
+        roomName: roomName,
+        peerLabel: 'Meeting ($roomName)',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Meeting room error: $e')),
+      );
+    }
+  }
+
+  Future<void> _handleIncomingLiveKitSignal(Map<String, dynamic> payload) async {
+    final type = payload['type']?.toString() ?? '';
+    final roomName = payload['room']?.toString() ?? '';
+    final fromExt = payload['from']?.toString() ?? 'Unknown';
+    if (roomName.isEmpty || !mounted) return;
+
+    if (type == 'livekit_decline' || type == 'livekit_hangup') {
+      widget.sipService.stopExternalRingAlert();
+      if (_activeLiveKitRoom == roomName) {
+        _activeLiveKitController?.closeFromRemote(reason: type);
+        if (type == 'livekit_decline' && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Ext $fromExt declined the video call')),
+          );
+        }
+      }
+      return;
+    }
+
+    if (type != 'livekit_invite') return;
+
+    await widget.sipService.startExternalRingAlert(
+      callerLabel: 'Ext $fromExt',
+      subtitle: 'Incoming HD Video Call',
+    );
+    if (!mounted) return;
+    final incomingCtrl = LiveKitRoomController();
+    _activeLiveKitController = incomingCtrl;
+    _activeLiveKitRoom = roomName;
+    bool? accept;
+    try {
+      accept = await Navigator.of(context).push<bool>(
+        MaterialPageRoute(
+          fullscreenDialog: true,
+          builder: (_) => IncomingLiveKitCallScreen(
+            callerLabel: 'Ext $fromExt',
+            roomName: roomName,
+            onStopRingtone: widget.sipService.stopExternalRingAlert,
+            controller: incomingCtrl,
+          ),
+        ),
+      );
+    } finally {
+      if (_activeLiveKitRoom == roomName) {
+        _activeLiveKitController = null;
+        _activeLiveKitRoom = null;
+      }
+    }
+    widget.sipService.stopExternalRingAlert();
+
+    final myExt = _extCtrl.text.trim().isNotEmpty ? _extCtrl.text.trim() : '102';
+    if (accept != true) {
+      widget.sipService.sendLiveKitSignal(fromExt, {
+        'type': 'livekit_decline',
+        'room': roomName,
+        'from': myExt,
+      });
+      return;
+    }
+
+    try {
+      await _openLiveKitRoom(
+        roomName: roomName,
+        peerLabel: 'Ext $fromExt',
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to join video room: $e')),
+      );
+    }
+  }
+  LiveKitRoomController? _activeLiveKitController;
+  String? _activeLiveKitRoom;
+
   static const _dialKeys = [
     {'digit': '1', 'sub': ''},
     {'digit': '2', 'sub': 'ABC'},
@@ -110,7 +350,9 @@ class _SoftphoneScreenState extends State<SoftphoneScreen>
     super.didUpdateWidget(oldWidget);
     if (widget.extensionAuth != oldWidget.extensionAuth ||
         widget.extensions != oldWidget.extensions) {
-      _syncAuthFields();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _syncAuthFields();
+      });
     }
   }
 
@@ -121,6 +363,7 @@ class _SoftphoneScreenState extends State<SoftphoneScreen>
     widget.api.getCrmWebhookUrl().then((u) {
       if (mounted) _webhookCtrl.text = u;
     });
+    widget.sipService.onLiveKitSignal = _handleIncomingLiveKitSignal;
     _pulseCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1400),
@@ -1132,6 +1375,16 @@ class _SoftphoneScreenState extends State<SoftphoneScreen>
           StatusBadge(label: isRegistered ? 'Online' : 'Offline'),
           const SizedBox(width: 4),
           IconButton(
+            tooltip: 'Instant HD Video Meeting / Join Room',
+            visualDensity: VisualDensity.compact,
+            onPressed: _showVideoMeetingHubDialog,
+            icon: Icon(
+              Icons.video_call_rounded,
+              color: Colors.white.withValues(alpha: 0.95),
+              size: 21,
+            ),
+          ),
+          IconButton(
             tooltip: '1-Tap Network & Echo Self-Test (*9196)',
             visualDensity: VisualDensity.compact,
             onPressed: _showNetworkSelfTestDialog,
@@ -1397,7 +1650,7 @@ class _SoftphoneScreenState extends State<SoftphoneScreen>
                             tooltip: 'HD Video Call $name',
                             onPressed: isRegistered && sip.activeCall == null
                                 ? () {
-                                    sip.dial(extNum, video: true);
+                                    _startLiveKitVideoCall(extNum);
                                     onActionComplete?.call();
                                   }
                                 : null,
@@ -1829,6 +2082,12 @@ class _SoftphoneScreenState extends State<SoftphoneScreen>
                   onTap: _parkActiveCall,
                 ),
                 _CallActionPod(
+                  icon: Icons.videocam_rounded,
+                  label: 'Upgrade Video',
+                  active: false,
+                  onTap: () => _upgradeActiveCallToLiveKitVideo(sip),
+                ),
+                _CallActionPod(
                   icon: Icons.phone_forwarded,
                   label: 'Transfer',
                   active: false,
@@ -2136,7 +2395,7 @@ class _SoftphoneScreenState extends State<SoftphoneScreen>
                               ),
                               onPressed:
                                   isRegistered && _dialController.text.trim().isNotEmpty
-                                      ? () => sip.dial(_dialController.text, video: true)
+                                      ? () => _startLiveKitVideoCall(_dialController.text)
                                       : null,
                               child: const Row(
                                 mainAxisAlignment: MainAxisAlignment.center,
@@ -2351,7 +2610,7 @@ class _SoftphoneScreenState extends State<SoftphoneScreen>
                       ),
                       onPressed:
                           isRegistered && _dialController.text.trim().isNotEmpty
-                              ? () => sip.dial(_dialController.text, video: true)
+                              ? () => _startLiveKitVideoCall(_dialController.text)
                               : null,
                       icon: const Icon(Icons.videocam_rounded, size: 19),
                       label: const Text(

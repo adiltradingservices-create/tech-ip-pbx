@@ -323,6 +323,7 @@ class SipWebRtcService extends ChangeNotifier implements SipUaHelperListener {
           : (rawUrls != null ? [rawUrls.toString()] : <String>[]);
 
       for (final u in urls) {
+        if (u.toLowerCase().startsWith('turns:')) continue;
         final entry = <String, String>{
           'url': u,
           'urls': u,
@@ -371,6 +372,7 @@ class SipWebRtcService extends ChangeNotifier implements SipUaHelperListener {
     }
     _activeSessionKey = sessionKey;
 
+
     final settings = UaSettings()
       ..transportType = TransportType.WS
       ..webSocketUrl = wssUrl
@@ -380,14 +382,17 @@ class SipWebRtcService extends ChangeNotifier implements SipUaHelperListener {
       ..displayName = displayName
       ..userAgent = 'TechskoopCloudPBX/1.0'
       ..dtmfMode = DtmfMode.RFC2833
-      ..iceServers = iceServers;
+      ..sessionTimers = false
+      ..iceServers = iceServers
+      ..iceTransportPolicy =
+          IceTransportPolicy.ALL;
 
     statusMessage = 'Connecting WSS...';
     notifyListeners();
     _helper.start(settings);
   }
 
-  Future<MediaStream?> _acquireCallMediaStream({required bool video}) async {
+Future<MediaStream?> _acquireCallMediaStream({required bool video}) async {
     try {
       final stream = await navigator.mediaDevices.getUserMedia(<String, dynamic>{
         'audio': true,
@@ -439,6 +444,15 @@ class SipWebRtcService extends ChangeNotifier implements SipUaHelperListener {
       clean,
       voiceOnly: !effectiveVideo,
       mediaStream: preStream,
+      customOptions: <String, dynamic>{
+        'rtcOfferConstraints': <String, dynamic>{
+          'mandatory': <String, dynamic>{
+            'OfferToReceiveAudio': true,
+            'OfferToReceiveVideo': effectiveVideo,
+          },
+          'optional': <dynamic>[],
+        },
+      },
     );
     notifyListeners();
   }
@@ -455,6 +469,13 @@ class SipWebRtcService extends ChangeNotifier implements SipUaHelperListener {
     isCameraMuted = false;
     isScreenSharing = false;
     final opts = _helper.buildCallOptions(!effectiveVideo);
+    opts['rtcAnswerConstraints'] = <String, dynamic>{
+      'mandatory': <String, dynamic>{
+        'OfferToReceiveAudio': true,
+        'OfferToReceiveVideo': effectiveVideo,
+      },
+      'optional': <dynamic>[],
+    };
     if (preStream != null) {
       opts['mediaStream'] = preStream;
     }
@@ -647,6 +668,16 @@ class SipWebRtcService extends ChangeNotifier implements SipUaHelperListener {
     activeCall?.sendDTMF(tone);
   }
 
+  Future<void> _applyCurrentSpeakerRoute() async {
+    try {
+      if (!kIsWeb) {
+        await Helper.setSpeakerphoneOn(isSpeakerOn);
+      }
+    } catch (e) {
+      debugPrint('Apply speaker route error: $e');
+    }
+  }
+
   Future<void> _resetAudioRouting() async {
     isSpeakerOn = false;
     try {
@@ -674,6 +705,9 @@ class SipWebRtcService extends ChangeNotifier implements SipUaHelperListener {
   void callStateChanged(Call call, CallState state) {
     activeCall = call;
     callState = state.state;
+
+
+
     if (call.remote_identity != null && call.remote_identity!.isNotEmpty) {
       remoteIdentity = call.remote_identity!;
       _currentCallPeer = remoteIdentity;
@@ -687,8 +721,12 @@ class SipWebRtcService extends ChangeNotifier implements SipUaHelperListener {
     if (state.state == CallStateEnum.STREAM && state.stream != null) {
       final stream = state.stream!;
       final orig = (state.originator?.toString() ?? '').toLowerCase();
-      ensureVideoRenderers().then((_) {
-        if (orig == 'local') {
+      final isLocal = orig.contains('local');
+      debugPrint(
+        'SIP STREAM event: orig=$orig isLocal=$isLocal audioTracks=${stream.getAudioTracks().length} videoTracks=${stream.getVideoTracks().length}',
+      );
+      ensureVideoRenderers().then((_) async {
+        if (isLocal) {
           _localMediaStream = stream;
           if (!isScreenSharing) {
             localRenderer.srcObject = stream;
@@ -697,10 +735,13 @@ class SipWebRtcService extends ChangeNotifier implements SipUaHelperListener {
             isVideoCall = true;
           }
         } else {
-          _remoteMediaStream = stream;
-          remoteRenderer.srcObject = stream;
           if (stream.getVideoTracks().isNotEmpty) {
+            _remoteMediaStream = stream;
             isVideoCall = true;
+            remoteRenderer.srcObject = stream;
+          } else {
+            _remoteMediaStream ??= stream;
+            remoteRenderer.srcObject ??= stream;
           }
         }
         notifyListeners();
@@ -747,6 +788,7 @@ class SipWebRtcService extends ChangeNotifier implements SipUaHelperListener {
       isOutgoingRinging = false;
       isCallConnected = true;
       callStatusLabel = isOnHold ? 'On Hold' : 'In Call';
+      _applyCurrentSpeakerRoute();
     } else if (state.state == CallStateEnum.ACCEPTED) {
       _stopIncomingAlert();
       if (inbound) {
@@ -755,6 +797,7 @@ class SipWebRtcService extends ChangeNotifier implements SipUaHelperListener {
         isOutgoingRinging = false;
         isCallConnected = true;
         callStatusLabel = isOnHold ? 'On Hold' : 'In Call';
+        _applyCurrentSpeakerRoute();
       }
     } else if (state.state == CallStateEnum.HOLD) {
       isOnHold = true;
@@ -788,19 +831,40 @@ class SipWebRtcService extends ChangeNotifier implements SipUaHelperListener {
     notifyListeners();
   }
 
-  @override
-  void transportStateChanged(TransportState state) {
-    final name = state.state.name;
-    debugPrint('SIP Transport state: $name');
-    if (name == 'DISCONNECTED' &&
-        registrationState == RegistrationStateEnum.REGISTERED) {
-      statusMessage = 'WSS Disconnected';
-      notifyListeners();
-    }
+  void Function(Map<String, dynamic> payload)? onLiveKitSignal;
+
+  Future<void> startExternalRingAlert({
+    required String callerLabel,
+    String subtitle = 'Incoming HD Video Call',
+  }) async {
+    await _startIncomingAlert(callerLabel);
+  }
+
+  void stopExternalRingAlert() {
+    _stopIncomingAlert();
+  }
+
+  void sendLiveKitSignal(String targetExtension, Map<String, dynamic> payload) {
+    final clean = targetExtension.trim();
+    if (clean.isEmpty) return;
+    _helper.sendMessage(clean, jsonEncode(payload));
   }
 
   @override
-  void onNewMessage(SIPMessageRequest msg) {}
+  void transportStateChanged(TransportState state) {}
+
+  @override
+  void onNewMessage(SIPMessageRequest msg) {
+    final raw = (msg.request?.body ?? '').toString().trim();
+    if (!raw.startsWith('{')) return;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic> &&
+          decoded['type']?.toString().startsWith('livekit_') == true) {
+        onLiveKitSignal?.call(decoded);
+      }
+    } catch (_) {}
+  }
 
   @override
   void onNewNotify(Notify ntf) {}

@@ -65,7 +65,11 @@ async function buildWebRtcConfig({ sipDomain, extensionNumber = 'guest' }) {
     ice_servers: [
       { urls: [node.stun_url || cfg.stunUrl] },
       {
-        urls: [node.turn_url || cfg.turnUrl, node.turns_url || cfg.turnsUrl],
+        urls: [
+          node.turn_url || cfg.turnUrl,
+          `${(node.turn_url || cfg.turnUrl).split("?")[0]}?transport=tcp`,
+          node.turns_url || cfg.turnsUrl,
+        ],
         username: turnAuth.username,
         credential: turnAuth.credential,
       },

@@ -383,4 +383,25 @@ class PbxApiService {
           .timeout(const Duration(seconds: 8));
     } catch (_) {}
   }
+
+  Future<JsonMap> requestLiveKitToken({
+    required String roomName,
+    String? participantIdentity,
+    String? participantName,
+  }) async {
+    final res = await http
+        .post(
+          Uri.parse('${ApiConfig.baseUrl}/livekit/token'),
+          headers: await _headers(auth: true),
+          body: jsonEncode({
+            'room_name': roomName,
+            if (participantIdentity != null && participantIdentity.isNotEmpty)
+              'participant_identity': participantIdentity,
+            if (participantName != null && participantName.isNotEmpty)
+              'participant_name': participantName,
+          }),
+        )
+        .timeout(const Duration(seconds: 8));
+    return _decode(res);
+  }
 }
