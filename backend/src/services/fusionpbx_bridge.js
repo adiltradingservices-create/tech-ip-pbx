@@ -34,7 +34,8 @@ async function runFreeSwitchCmd(remoteCmd) {
   const isLocal = vpsIp === '127.0.0.1' || vpsIp === 'localhost' || vpsIp === '217.15.162.79';
 
   if (isLocal) {
-    const { stdout } = await execFileAsync('bash', ['-c', remoteCmd], {
+    const wrappedCmd = `if command -v fs_cli >/dev/null 2>&1; then ${remoteCmd}; else ${remoteCmd.replace(/fs_cli/g, "docker exec fusionpbx-freeswitch fs_cli")}; fi`;
+    const { stdout } = await execFileAsync('bash', ['-c', wrappedCmd], {
       timeout: 10000,
       maxBuffer: 2 * 1024 * 1024,
     });
@@ -83,10 +84,11 @@ async function checkFusionPbxHealth() {
 }
 
 async function fetchLiveFreeSwitchRegistrations() {
-  const remoteCmd = 'fs_cli -x "sofia status profile internal reg" 2>/dev/null; fs_cli -x "sofia status profile internal-ipv6 reg" 2>/dev/null || true';
+  const remoteCmd = 'fs_cli -x "sofia status profile internal reg" 2>/dev/null; fs_cli -x "sofia status profile external reg" 2>/dev/null; fs_cli -x "show registrations" 2>/dev/null || true';
   const stdout = await runFreeSwitchCmd(remoteCmd);
 
   const registeredSet = new Set();
+  const registeredUsersOnly = new Set();
   const userAgents = new Map();
   const blocks = stdout.split(/Call-ID:/i);
 
@@ -97,6 +99,7 @@ async function fetchLiveFreeSwitchRegistrations() {
       const domain = userMatch[2].trim().toLowerCase();
       const key = `${extNum}@${domain}`;
       registeredSet.add(key);
+      registeredUsersOnly.add(extNum);
 
       const agentMatch = block.match(/Agent:\s*([^\r\n]+)/i);
       if (agentMatch) {
@@ -105,11 +108,21 @@ async function fetchLiveFreeSwitchRegistrations() {
     }
   }
 
-  return { registeredSet, userAgents, rawCount: registeredSet.size };
+  for (const line of stdout.split(/\r?\n/)) {
+    const parts = line.split(",");
+    if (parts.length >= 4 && /^\d+$/.test(parts[0].trim())) {
+      const extNum = parts[0].trim();
+      const domain = parts[1].trim().toLowerCase();
+      registeredSet.add(`${extNum}@${domain}`);
+      registeredUsersOnly.add(extNum);
+    }
+  }
+
+  return { registeredSet, registeredUsersOnly, userAgents, rawCount: registeredSet.size };
 }
 
 async function syncLiveRegistrations() {
-  const { registeredSet, userAgents, rawCount } = await fetchLiveFreeSwitchRegistrations();
+  const { registeredSet, registeredUsersOnly, userAgents, rawCount } = await fetchLiveFreeSwitchRegistrations();
   const localExts = await db.query(
     'SELECT id, extension_number, sip_domain, registration_status FROM pbx_extensions'
   );
@@ -121,6 +134,7 @@ async function syncLiveRegistrations() {
     if (row.registration_status === 'Suspended') continue;
 
     const key = `${String(row.extension_number).trim()}@${String(row.sip_domain).trim().toLowerCase()}`;
+    const voiceDomain = (process.env.VOICE_DOMAIN || process.env.SIP_DOMAIN || '').trim().toLowerCase();
     const isOnline = registeredSet.has(key);
     const nextStatus = isOnline ? 'Registered' : 'Offline';
     const agent = userAgents.get(key);

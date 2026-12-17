@@ -1,4 +1,4 @@
-﻿{
+{
   "name": "techskoop-api",
   "version": "1.0.0",
   "private": true,
@@ -13,6 +13,8 @@
     "express": "^4.21.0",
     "helmet": "^8.0.0",
     "jsonwebtoken": "^9.0.2",
+    "livekit-server-sdk": "^2.20.2",
+    "pdfkit": "^0.21.0",
     "pg": "^8.13.0"
   }
 }

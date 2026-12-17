@@ -10,7 +10,7 @@ router.post('/push/register', requireAuth, async (req, res) => {
   try {
     const { device_id, platform, push_token, voip_token, app_version } = req.body || {};
     const saved = await pushWake.registerDeviceToken({
-      userId: req.user.sub,
+      userId: (typeof req.user.sub === "string" ? parseInt(req.user.sub.replace(/^ext_/i, ""), 10) : req.user.sub),
       deviceId: device_id,
       platform,
       pushToken: push_token || null,
