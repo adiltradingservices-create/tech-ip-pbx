@@ -1,0 +1,4 @@
+﻿-keep class com.dexterous.** { *; }
+-keep class com.google.gson.** { *; }
+-keep class org.webrtc.** { *; }
+-keepattributes Signature,InnerClasses,*Annotation*,EnclosingMethod
