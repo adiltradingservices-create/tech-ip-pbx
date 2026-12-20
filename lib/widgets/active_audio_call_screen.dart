@@ -180,7 +180,7 @@ class _ActiveAudioCallStageState extends State<ActiveAudioCallStage>
                             ),
                             icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 24),
                           ),
-                          const Spacer(),
+                          const SizedBox(height: 20),
                           Container(
                             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
                             decoration: BoxDecoration(
@@ -213,7 +213,7 @@ class _ActiveAudioCallStageState extends State<ActiveAudioCallStage>
                               ],
                             ),
                           ),
-                          const Spacer(),
+                          const SizedBox(height: 20),
                           Container(
                             padding: const EdgeInsets.all(9),
                             decoration: BoxDecoration(
@@ -231,7 +231,7 @@ class _ActiveAudioCallStageState extends State<ActiveAudioCallStage>
                         ],
                       ),
 
-                      const Spacer(flex: 2),
+                      const SizedBox(height: 20),
 
                       // 2. Centered Caller Identity Stage
                       AnimatedBuilder(
@@ -345,7 +345,7 @@ class _ActiveAudioCallStageState extends State<ActiveAudioCallStage>
                         ),
                       ],
 
-                      const Spacer(flex: 2),
+                      const SizedBox(height: 20),
 
                       // 3. Incoming Ringing Decision OR 3x2 Ergonomic UCaaS Control Grid
                       if (widget.isIncomingRinging) ...[

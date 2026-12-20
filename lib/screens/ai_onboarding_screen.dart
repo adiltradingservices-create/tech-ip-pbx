@@ -95,7 +95,7 @@ class _AiOnboardingScreenState extends State<AiOnboardingScreen> {
               ),
               const SizedBox(height: 6),
               const Text(
-                'Describe your team and call flow—AI designs extensions, ring groups, and an 8kHz IVR greeting, then deploys live on FusionPBX.',
+                'Describe your team and call flow—AI designs extensions, ring groups, and an 8kHz IVR greeting, then deploys live on Techskoop Cloud PBX.',
               ),
               const SizedBox(height: 16),
               TextField(

@@ -1,4 +1,4 @@
-import 'dart:convert';
+﻿import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/api_config.dart';
@@ -62,7 +62,13 @@ class PbxApiService {
       }
     }
     if (res.statusCode >= 400) {
-      throw Exception(data['message'] ?? 'Request failed (${res.statusCode})');
+      final detail =
+          (data['error'] ?? data['message'] ?? 'Request failed (${res.statusCode})')
+              .toString();
+      final reason = data['reason']?.toString();
+      throw Exception(
+        reason != null && reason.isNotEmpty ? '$detail [$reason]' : detail,
+      );
     }
     return data;
   }
@@ -151,6 +157,7 @@ class PbxApiService {
     );
     return _decode(res);
   }
+
   Future<JsonMap> fetchOpsTelemetry() async {
     final res = await http.get(
       Uri.parse('${ApiConfig.baseUrl}/ops/telemetry'),
@@ -203,6 +210,7 @@ class PbxApiService {
     );
     return _decode(res);
   }
+
   Future<JsonMap> fetchWorkspaceBootstrap() async {
     final res = await http.get(
       Uri.parse('${ApiConfig.baseUrl}/provision/me'),
@@ -270,6 +278,7 @@ class PbxApiService {
     }
     return [];
   }
+
   Future<List<dynamic>> fetchExtensions() async {
     final res = await http.get(
       Uri.parse('${ApiConfig.baseUrl}/extensions'),
@@ -529,7 +538,6 @@ class PbxApiService {
     return _decode(res);
   }
 
-  // ---------- CORPORATE ACCOUNTS & BILLING (/v1/accounts) ----------
   Future<JsonMap> fetchCompanyProfile() async {
     final res = await http.get(
       Uri.parse('${ApiConfig.baseUrl}/accounts/company-profile'),
@@ -657,7 +665,6 @@ class PbxApiService {
     return _decode(res);
   }
 
-  // ---------- AI AUTOPILOT COMMAND CENTER ----------
   Future<JsonMap> getAutopilotStatus() async {
     final uri = Uri.parse('${ApiConfig.baseUrl}/autopilot/status');
     final res = await http.get(uri, headers: await _headers());
@@ -693,6 +700,7 @@ class PbxApiService {
     );
     return _decode(res);
   }
+
   Future<JsonMap> getAutopilotIntegrations() async {
     final uri = Uri.parse('${ApiConfig.baseUrl}/autopilot/integrations');
     final res = await http.get(uri, headers: await _headers());
@@ -708,7 +716,7 @@ class PbxApiService {
     );
     return _decode(res);
   }
-  // ---------- EXTENSIONS & DID MANAGEMENT CENTRE ----------
+
   Future<JsonMap> getPbxExtensions({String? tenantCode}) async {
     final q = (tenantCode != null && tenantCode.trim().isNotEmpty)
         ? '?tenant_code=${Uri.encodeComponent(tenantCode.trim())}'
@@ -782,12 +790,13 @@ class PbxApiService {
     );
     return _decode(res);
   }
+
   Future<JsonMap> getPbxTenants() async {
     final uri = Uri.parse('${ApiConfig.baseUrl}/extensions-did/tenants');
     final res = await http.get(uri, headers: await _headers());
     return _decode(res);
   }
-  // ---------- PACKAGES, RATES, PDF & WHATSAPP (/v1/billing-manage) ----------
+
   Future<JsonMap> getBillingPackages() async {
     final uri = Uri.parse('${ApiConfig.baseUrl}/billing-manage/packages');
     final res = await http.get(uri, headers: await _headers());
@@ -825,6 +834,7 @@ class PbxApiService {
   }) {
     return '${ApiConfig.baseUrl}/billing-manage/${docType == "quotation" ? "quotations" : "invoices"}/$docId/pdf';
   }
+
   Future<JsonMap> updateBillingQuotation(dynamic id, JsonMap payload) async {
     final uri = Uri.parse('${ApiConfig.baseUrl}/billing-manage/quotations/$id');
     final res = await http.put(
@@ -844,16 +854,19 @@ class PbxApiService {
     );
     return _decode(res);
   }
+
   Future<JsonMap> syncExtensionRegistrations() async {
     final uri = Uri.parse('${ApiConfig.baseUrl}/extensions-did/sync-registrations');
     final res = await http.post(uri, headers: await _headers());
     return _decode(res);
   }
+
   Future<JsonMap> getTenantTelemetry(String tenantCode) async {
     final uri = Uri.parse('${ApiConfig.baseUrl}/ops/tenants/$tenantCode/telemetry');
     final res = await http.get(uri, headers: await _headers());
     return _decode(res);
   }
+
   Future<JsonMap> fetchMissedCallRules() async {
     final uri = Uri.parse('${ApiConfig.baseUrl}/automations/missed-call-rules');
     final res = await http.get(uri, headers: await _headers());
@@ -880,4 +893,61 @@ class PbxApiService {
     final uri = Uri.parse('${ApiConfig.baseUrl}/automations/ai-summaries');
     final res = await http.get(uri, headers: await _headers());
     return _decode(res);
-  }}
+  }
+
+  Future<JsonMap> fetchWhatsAppInboxThreads({
+    String? phone,
+    int limit = 30,
+    int offset = 0,
+  }) async {
+    final query = <String, String>{
+      'group_by': 'thread',
+      'limit': '$limit',
+      'offset': '$offset',
+    };
+    final cleanPhone = (phone ?? '').replaceAll(RegExp(r'[^\d]'), '').trim();
+    if (cleanPhone.isNotEmpty) {
+      query['phone'] = cleanPhone;
+    }
+    final uri = Uri.parse('${ApiConfig.baseUrl}/whatsapp/inbox')
+        .replace(queryParameters: query);
+    final res = await http.get(uri, headers: await _headers());
+    return _decode(res);
+  }
+
+  Future<JsonMap> fetchWhatsAppThreadHistory(
+    String contactPhone, {
+    int limit = 100,
+    int offset = 0,
+  }) async {
+    final cleanPhone = contactPhone.replaceAll(RegExp(r'[^\d]'), '').trim();
+    final uri = Uri.parse(
+      '${ApiConfig.baseUrl}/whatsapp/inbox/${Uri.encodeComponent(cleanPhone)}',
+    ).replace(queryParameters: {
+      'limit': '$limit',
+      'offset': '$offset',
+    });
+    final res = await http.get(uri, headers: await _headers());
+    return _decode(res);
+  }
+
+  Future<JsonMap> sendWhatsAppInboxReply({
+    required String to,
+    required String text,
+    String? phoneNumberId,
+  }) async {
+    final cleanTo = to.replaceAll(RegExp(r'[^\d]'), '').trim();
+    final res = await http.post(
+      Uri.parse('${ApiConfig.baseUrl}/whatsapp/inbox/reply'),
+      headers: await _headers(),
+      body: jsonEncode({
+        'to': cleanTo,
+        'text': text.trim(),
+        if (phoneNumberId != null && phoneNumberId.trim().isNotEmpty)
+          'phone_number_id': phoneNumberId.trim(),
+      }),
+    );
+    return _decode(res);
+  }
+}
+

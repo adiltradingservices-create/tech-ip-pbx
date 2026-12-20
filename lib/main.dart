@@ -1,9 +1,9 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'config/api_config.dart';
 import 'services/pbx_api_service.dart';
-import 'screens/dashboard_shell.dart';
+import 'package:techskoop_cloud_pbx/screens/dashboard_shell.dart';
 import 'screens/login_screen.dart';
 import 'core/theme/hd_theme_tokens.dart';
 import 'theme/corporate_theme.dart';

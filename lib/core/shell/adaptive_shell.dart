@@ -22,13 +22,47 @@ class AdaptiveModuleShell extends StatefulWidget {
 }
 
 class _AdaptiveModuleShellState extends State<AdaptiveModuleShell> {
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   String _activeId = 'softphone';
   bool _sidebarExpanded = true;
 
+  void _openWhatsAppForPhone(String phone) {
+    final cleaned = phone.replaceAll(RegExp(r'[^\d]'), '').trim();
+    if (cleaned.isEmpty) return;
+    widget.moduleContext.onOpenWhatsAppThread?.call(cleaned);
+    setState(() {
+      _activeId = 'whatsapp_omnichannel';
+    });
+  }
+
+  PbxModuleContext _effectiveContext() {
+    final base = widget.moduleContext;
+    return PbxModuleContext(
+      api: base.api,
+      sipService: base.sipService,
+      brand: base.brand,
+      profile: base.profile,
+      activeDomain: base.activeDomain,
+      isAdminRole: base.isAdminRole,
+      isSuperAdminRole: base.isSuperAdminRole,
+      isExtensionUser: base.isExtensionUser,
+      extensionAuth: base.extensionAuth,
+      extensions: base.extensions,
+      pbxStatus: base.pbxStatus,
+      onSyncRequested: base.onSyncRequested,
+      onExtensionChanged: base.onExtensionChanged,
+      onOpenWhatsAppThread: _openWhatsAppForPhone,
+      overviewBuilder: base.overviewBuilder,
+      wallboardBuilder: base.wallboardBuilder,
+      brandStudioBuilder: base.brandStudioBuilder,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final ctx = _effectiveContext();
     final modules =
-        PbxModuleRegistry.instance.visibleModules(widget.moduleContext);
+        PbxModuleRegistry.instance.visibleModules(ctx);
     if (modules.isEmpty) {
       return const Scaffold(
         body: Center(child: Text('No modules enabled for this workspace.')),
@@ -39,8 +73,10 @@ class _AdaptiveModuleShellState extends State<AdaptiveModuleShell> {
       _activeId = modules.first.id;
     }
 
-    final activeModule =
-        modules.firstWhere((m) => m.id == _activeId, orElse: () => modules.first);
+    final activeModule = modules.firstWhere(
+      (m) => m.id == _activeId,
+      orElse: () => modules.first,
+    );
     final accent = widget.moduleContext.brand.primaryColor;
 
     return LayoutBuilder(
@@ -48,22 +84,30 @@ class _AdaptiveModuleShellState extends State<AdaptiveModuleShell> {
         final isDesktop = constraints.maxWidth >= 960;
 
         return Scaffold(
+          key: _scaffoldKey,
+          endDrawer: _buildSidebarDrawer(
+            context,
+            _visibleModulesForRole(modules),
+            accent,
+          ),
           backgroundColor: HdThemeTokens.canvasBg(context),
           body: SafeArea(
+            bottom: false,
             child: Row(
               children: [
                 if (isDesktop) _buildDesktopSidebar(context, modules, accent),
                 Expanded(
                   child: Column(
                     children: [
-                      _buildTopBar(context, activeModule, accent, isDesktop),
+                      isDesktop
+                          ? _buildDesktopTopBar(context, activeModule, accent)
+                          : _buildWhatsAppMobileBar(context, activeModule, accent),
                       Expanded(
                         child: AnimatedSwitcher(
                           duration: const Duration(milliseconds: 180),
                           child: KeyedSubtree(
                             key: ValueKey(activeModule.id),
-                            child: activeModule.buildPage(
-                                context, widget.moduleContext),
+                            child: activeModule.buildPage(context, ctx),
                           ),
                         ),
                       ),
@@ -73,20 +117,530 @@ class _AdaptiveModuleShellState extends State<AdaptiveModuleShell> {
               ],
             ),
           ),
-          bottomNavigationBar:
-              isDesktop ? null : _buildMobileBottomNav(context, modules, accent),
+          // WhatsApp-style Floating Action Button to jump straight to Dialer/Softphone
+          floatingActionButton: !isDesktop && _activeId != 'softphone'
+              ? FloatingActionButton(
+                  backgroundColor: accent,
+                  foregroundColor: Colors.white,
+                  elevation: 3,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  onPressed: () => setState(() => _activeId = 'softphone'),
+                  child: const Icon(Icons.dialpad_rounded, size: 24),
+                )
+              : null,
+          bottomNavigationBar: isDesktop
+              ? null
+              : _buildWhatsAppBottomNav(context, modules, accent),
         );
       },
     );
   }
 
-  Widget _buildTopBar(
+  List<PbxModule> _visibleModulesForRole(List<PbxModule> all) {
+    if (widget.moduleContext.isSuperAdminRole) {
+      return all; // Super Admin sees full modules menu
+    }
+    if (widget.moduleContext.isAdminRole) {
+      // Tenant Admin sees tenant-related modules, excluding global super-admin tools
+      const superOnlyIds = {
+        'system_tenants',
+        'global_whatsapp_api',
+        'server_clusters',
+        'super_billing',
+      };
+      return all.where((m) => !superOnlyIds.contains(m.id)).toList();
+    }
+    // Standard Agent / User
+    const agentAllowedIds = {
+      'softphone',
+      'overview',
+      'whatsapp_omnichannel',
+      'recents',
+      'directory',
+      'voicemail',
+    };
+    final filtered = all.where((m) => agentAllowedIds.contains(m.id)).toList();
+    return filtered.isEmpty ? all : filtered;
+  }
+
+  Widget _buildSidebarDrawer(
+    BuildContext context,
+    List<PbxModule> visibleModules,
+    Color accent,
+  ) {
+    final dark = HdThemeTokens.isDark(context);
+    final isSuper = widget.moduleContext.isSuperAdminRole;
+    final isAdmin = isSuper || widget.moduleContext.isAdminRole;
+    final roleLabel = isSuper
+        ? 'SUPER ADMIN'
+        : isAdmin
+            ? 'TENANT ADMIN'
+            : 'EXTENSION USER';
+
+    return Drawer(
+      backgroundColor: dark ? HdThemeTokens.obsidianNav : Colors.white,
+      child: SafeArea(
+        child: Column(
+          children: [
+            // Sidebar Header
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(18, 20, 18, 18),
+              decoration: BoxDecoration(
+                gradient: HdThemeTokens.heroHeaderGradient(accent),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const CircleAvatar(
+                        radius: 22,
+                        backgroundColor: Colors.white24,
+                        child: Icon(Icons.person_rounded, color: Colors.white),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Techskoop Cloud PBX',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 15,
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 8, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.18),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                roleLabel,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.8,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+
+            // Role-Filtered Modules List
+            Expanded(
+              child: ListView(
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(10, 4, 10, 6),
+                    child: Text(
+                      isSuper ? 'ALL MODULES' : 'WORKSPACE MODULES',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 1.1,
+                        color: HdThemeTokens.textSecondary(context),
+                      ),
+                    ),
+                  ),
+                  for (final m in visibleModules)
+                    ListTile(
+                      dense: true,
+                      selected: _activeId == m.id,
+                      selectedTileColor: accent.withValues(alpha: 0.12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      leading: Icon(
+                        m.icon,
+                        size: 20,
+                        color: _activeId == m.id
+                            ? accent
+                            : HdThemeTokens.textSecondary(context),
+                      ),
+                      title: Text(
+                        m.label,
+                        style: TextStyle(
+                          fontWeight: _activeId == m.id
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                          fontSize: 14,
+                        ),
+                      ),
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        setState(() => _activeId = m.id);
+                      },
+                    ),
+
+                  if (isAdmin) ...[
+                    const Divider(height: 24),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(10, 2, 10, 6),
+                      child: Text(
+                        isSuper ? 'GLOBAL CONFIGURATION' : 'TENANT CONFIGURATION',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 1.1,
+                          color: HdThemeTokens.textSecondary(context),
+                        ),
+                      ),
+                    ),
+                    ListTile(
+                      dense: true,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      leading: Icon(Icons.settings_phone_rounded,
+                          size: 20, color: accent),
+                      title: Text(
+                        isSuper
+                            ? 'All Extensions Config'
+                            : 'Extension Configuration',
+                        style: const TextStyle(
+                            fontSize: 13.5, fontWeight: FontWeight.w600),
+                      ),
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        final match = visibleModules
+                            .where((m) => m.id.contains('device') || m.id.contains('ext'));
+                        if (match.isNotEmpty) {
+                          setState(() => _activeId = match.first.id);
+                        }
+                      },
+                    ),
+                    ListTile(
+                      dense: true,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      leading: const Icon(Icons.chat_rounded,
+                          size: 20, color: HdThemeTokens.emeraldLive),
+                      title: Text(
+                        isSuper
+                            ? 'Global WhatsApp API (Super Admin)'
+                            : 'Tenant WhatsApp API',
+                        style: const TextStyle(
+                            fontSize: 13.5, fontWeight: FontWeight.w600),
+                      ),
+                      onTap: () {
+                        Navigator.of(context).pop();
+                        final match = visibleModules
+                            .where((m) => m.id.contains('whatsapp'));
+                        if (match.isNotEmpty) {
+                          setState(() => _activeId = match.first.id);
+                        }
+                      },
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWhatsAppMobileBar(
     BuildContext context,
     PbxModule activeModule,
     Color accent,
-    bool isDesktop,
   ) {
-    final brand = widget.moduleContext.brand;
+    final title = activeModule.id == 'softphone'
+        ? 'Techskoop PBX'
+        : activeModule.label;
+
+    return Container(
+      height: 60,
+      padding: const EdgeInsets.fromLTRB(14, 0, 6, 0),
+      decoration: BoxDecoration(
+        color: HdThemeTokens.obsidianNav,
+        border: Border(
+          bottom: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Image.asset(
+              'assets/images/techskoop_icon.png',
+              fit: BoxFit.contain,
+              errorBuilder: (_, _, _) =>
+                  Icon(Icons.hub_rounded, color: accent, size: 18),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.2,
+                  ),
+                ),
+                Text(
+                  activeModule.subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.6),
+                    fontSize: 10.5,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          ...widget.topBarTrailing,
+          IconButton(
+            tooltip: 'Sync Workspace',
+            onPressed: widget.moduleContext.onSyncRequested,
+            icon: const Icon(Icons.refresh_rounded, color: Colors.white, size: 20),
+          ),
+          IconButton(
+            tooltip: 'Menu',
+            onPressed: () => _openAccountSheet(context, accent),
+            icon: const Icon(Icons.more_vert_rounded, color: Colors.white, size: 20),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildWhatsAppBottomNav(
+    BuildContext context,
+    List<PbxModule> modules,
+    Color accent,
+  ) {
+    final priorityIds = ['softphone', 'whatsapp_omnichannel', 'overview'];
+    final primary = <PbxModule>[];
+    for (final id in priorityIds) {
+      final match = modules.where((m) => m.id == id);
+      if (match.isNotEmpty) primary.add(match.first);
+    }
+    if (primary.length < 3) {
+      for (final m in modules) {
+        if (!primary.any((p) => p.id == m.id)) {
+          primary.add(m);
+          if (primary.length == 3) break;
+        }
+      }
+    }
+    final overflow =
+        modules.where((m) => !primary.any((p) => p.id == m.id)).toList();
+    final inOverflow = overflow.any((m) => m.id == _activeId);
+
+    return Container(
+      decoration: BoxDecoration(
+        color: HdThemeTokens.obsidianNav,
+        border: Border(
+          top: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
+        ),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          child: Row(
+            children: [
+              for (final m in primary)
+                Expanded(
+                  child: _waTabItem(
+                    context: context,
+                    icon: m.icon,
+                    label: m.label,
+                    selected: _activeId == m.id,
+                    accent: accent,
+                    onTap: () => setState(() => _activeId = m.id),
+                  ),
+                ),
+              if (overflow.isNotEmpty)
+                Expanded(
+                  child: _waTabItem(
+                    context: context,
+                    icon: Icons.menu_rounded,
+                    label: 'Modules',
+                    selected: inOverflow,
+                    accent: accent,
+                    onTap: () => _scaffoldKey.currentState?.openEndDrawer(),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _waTabItem({
+    required BuildContext context,
+    required IconData icon,
+    required String label,
+    required bool selected,
+    required Color accent,
+    required VoidCallback onTap,
+  }) {
+    final fg = selected ? Colors.white : Colors.white70;
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 160),
+        margin: const EdgeInsets.symmetric(horizontal: 3),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 7),
+        decoration: BoxDecoration(
+          color: selected
+              ? accent.withValues(alpha: 0.24)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: selected
+                ? accent.withValues(alpha: 0.65)
+                : Colors.transparent,
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: fg, size: 20),
+            const SizedBox(height: 3),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: fg,
+                fontSize: 11,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openAccountSheet(BuildContext context, Color accent) {
+    final dark = HdThemeTokens.isDark(context);
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: HdThemeTokens.cardBg(context),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetCtx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 38,
+                height: 4,
+                margin: const EdgeInsets.only(bottom: 14),
+                decoration: BoxDecoration(
+                  color: HdThemeTokens.textSecondary(context)
+                      .withValues(alpha: 0.3),
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                leading: Icon(
+                  dark ? Icons.light_mode_rounded : Icons.dark_mode_rounded,
+                  color: accent,
+                ),
+                title: Text(
+                  dark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+                onTap: () {
+                  Navigator.pop(sheetCtx);
+                  widget.onToggleBrightness();
+                },
+              ),
+              ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                leading: Icon(Icons.sync_rounded, color: accent),
+                title: const Text(
+                  'Sync Workspace & Presence',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                subtitle: Text(widget.moduleContext.activeDomain),
+                onTap: () {
+                  Navigator.pop(sheetCtx);
+                  widget.moduleContext.onSyncRequested();
+                },
+              ),
+              const Divider(height: 18),
+              ListTile(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                leading: const Icon(
+                  Icons.logout_rounded,
+                  color: HdThemeTokens.crimsonAlert,
+                ),
+                title: const Text(
+                  'Sign Out',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w700,
+                    color: HdThemeTokens.crimsonAlert,
+                  ),
+                ),
+                onTap: () {
+                  Navigator.pop(sheetCtx);
+                  widget.onLogout();
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildDesktopTopBar(
+    BuildContext context,
+    PbxModule activeModule,
+    Color accent,
+  ) {
     return Container(
       height: 60,
       padding: const EdgeInsets.symmetric(horizontal: 16),
@@ -98,31 +652,13 @@ class _AdaptiveModuleShellState extends State<AdaptiveModuleShell> {
       ),
       child: Row(
         children: [
-          if (!isDesktop) ...[
-            Container(
-              width: 34,
-              height: 34,
-              decoration: BoxDecoration(
-                color: Colors.white,
-                borderRadius: BorderRadius.circular(10),
-              ),
-              padding: const EdgeInsets.all(4),
-              child: Image.asset(
-                'assets/images/techskoop_icon.png',
-                fit: BoxFit.contain,
-                errorBuilder: (_, _, _) =>
-                    Icon(Icons.hub_rounded, color: accent, size: 20),
-              ),
-            ),
-            const SizedBox(width: 10),
-          ],
           Expanded(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  isDesktop ? activeModule.label : brand.appName,
+                  activeModule.label,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -133,9 +669,7 @@ class _AdaptiveModuleShellState extends State<AdaptiveModuleShell> {
                   ),
                 ),
                 Text(
-                  isDesktop
-                      ? activeModule.subtitle
-                      : '${activeModule.label} • ${widget.moduleContext.activeDomain}',
+                  activeModule.subtitle,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -161,12 +695,20 @@ class _AdaptiveModuleShellState extends State<AdaptiveModuleShell> {
           IconButton(
             tooltip: 'Sync Workspace',
             onPressed: widget.moduleContext.onSyncRequested,
-            icon: const Icon(Icons.refresh_rounded, color: Colors.white, size: 20),
+            icon: const Icon(
+              Icons.refresh_rounded,
+              color: Colors.white,
+              size: 20,
+            ),
           ),
           IconButton(
             tooltip: 'Sign Out',
             onPressed: widget.onLogout,
-            icon: const Icon(Icons.logout_rounded, color: Colors.white, size: 20),
+            icon: const Icon(
+              Icons.logout_rounded,
+              color: Colors.white,
+              size: 20,
+            ),
           ),
         ],
       ),
@@ -326,159 +868,6 @@ class _AdaptiveModuleShellState extends State<AdaptiveModuleShell> {
                   ),
                 ),
               ],
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildMobileBottomNav(
-    BuildContext context,
-    List<PbxModule> modules,
-    Color accent,
-  ) {
-    final primary = modules.length > 4 ? modules.sublist(0, 3) : modules;
-    final overflow = modules.length > 4 ? modules.sublist(3) : <PbxModule>[];
-    final inOverflow = overflow.any((m) => m.id == _activeId);
-
-    return Container(
-      decoration: BoxDecoration(
-        color: HdThemeTokens.obsidianNav,
-        border: Border(
-          top: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
-        ),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
-          child: Row(
-            children: [
-              for (final m in primary)
-                Expanded(
-                  child: _mobileTab(
-                    icon: m.icon,
-                    label: m.label,
-                    selected: _activeId == m.id,
-                    accent: accent,
-                    onTap: () => setState(() => _activeId = m.id),
-                  ),
-                ),
-              if (overflow.isNotEmpty)
-                Expanded(
-                  child: _mobileTab(
-                    icon: Icons.grid_view_rounded,
-                    label: 'More',
-                    selected: inOverflow,
-                    accent: accent,
-                    onTap: () => _openMoreSheet(context, overflow, accent),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _mobileTab({
-    required IconData icon,
-    required String label,
-    required bool selected,
-    required Color accent,
-    required VoidCallback onTap,
-  }) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
-        decoration: BoxDecoration(
-          color: selected ? accent : Colors.transparent,
-          borderRadius: BorderRadius.circular(12),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, color: Colors.white, size: 20),
-            const SizedBox(height: 3),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  void _openMoreSheet(
-    BuildContext context,
-    List<PbxModule> overflow,
-    Color accent,
-  ) {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: HdThemeTokens.slateSurfaceDark,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
-      builder: (sheetCtx) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Padding(
-                padding: EdgeInsets.only(left: 4, bottom: 10),
-                child: Text(
-                  'Modules & Administration',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ),
-              for (final m in overflow)
-                Padding(
-                  padding: const EdgeInsets.only(bottom: 8),
-                  child: ListTile(
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    tileColor: _activeId == m.id
-                        ? accent.withValues(alpha: 0.28)
-                        : Colors.white.withValues(alpha: 0.05),
-                    leading: Icon(m.icon, color: const Color(0xFF60A5FA)),
-                    title: Text(
-                      m.label,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    subtitle: Text(
-                      m.subtitle,
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.65),
-                        fontSize: 12,
-                      ),
-                    ),
-                    onTap: () {
-                      Navigator.pop(sheetCtx);
-                      setState(() => _activeId = m.id);
-                    },
-                  ),
-                ),
             ],
           ),
         ),

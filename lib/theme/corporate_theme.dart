@@ -1,4 +1,5 @@
 ﻿import 'package:flutter/material.dart';
+import '../core/theme/hd_theme_tokens.dart';
 
 class CorporateTheme {
   static const Color brandNavy = Color(0xFF0B192C);
@@ -56,7 +57,7 @@ class CorporateTheme {
     return 14;
   }
 
-  static ThemeData buildTheme([Color? seedColor]) => lightTheme(seedColor);
+  static ThemeData buildTheme([Color? seedColor]) => HdThemeTokens.buildHdTheme(seedColor: seedColor ?? brandBlue, brightness: Brightness.light);
 
   static ThemeData lightTheme([Color? seedColor]) {
     final primary = seedColor ?? brandBlue;

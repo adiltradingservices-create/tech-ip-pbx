@@ -22,6 +22,7 @@ class PbxModuleContext {
   final Map<String, dynamic>? pbxStatus;
   final VoidCallback onSyncRequested;
   final void Function(Map<String, dynamic>)? onExtensionChanged;
+  final void Function(String phone)? onOpenWhatsAppThread;
   final WidgetBuilder? overviewBuilder;
   final WidgetBuilder? wallboardBuilder;
   final WidgetBuilder? brandStudioBuilder;
@@ -40,6 +41,7 @@ class PbxModuleContext {
     this.pbxStatus,
     required this.onSyncRequested,
     this.onExtensionChanged,
+    this.onOpenWhatsAppThread,
     this.overviewBuilder,
     this.wallboardBuilder,
     this.brandStudioBuilder,

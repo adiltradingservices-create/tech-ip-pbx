@@ -882,7 +882,7 @@ class _SuperAdminOpsViewState extends State<SuperAdminOpsView>
         children: [
           _responsiveKpiGrid([
             _kpi('Switch & ESL', connected ? 'ONLINE' : 'STANDBY', switchHealth['vps_ip']?.toString() ?? 'pbx.techskoop.my', connected ? const Color(0xFF059669) : const Color(0xFFD97706), Icons.dns_rounded),
-            _kpi('Active Calls', '$activeCalls', 'FreeSWITCH live channels', CorporateTheme.brandCyan, Icons.phone_in_talk_rounded),
+            _kpi('Active Calls', '$activeCalls', 'Active cloud channels', CorporateTheme.brandCyan, Icons.phone_in_talk_rounded),
             _kpi('SIP Endpoints', '$onlineExts / ${onlineExts + offlineExts}', '$offlineExts offline', const Color(0xFF2563EB), Icons.devices_rounded),
             _kpi('Alerts', '$openJobs', 'Dunning & trunk events', openJobs == 0 ? const Color(0xFF059669) : const Color(0xFFDC2626), Icons.notifications_active_rounded),
           ]),

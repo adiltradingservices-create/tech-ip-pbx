@@ -1,8 +1,8 @@
 ﻿import 'package:flutter/material.dart';
 import 'package:sip_ua/sip_ua.dart';
+import '../core/theme/hd_theme_tokens.dart';
 import '../services/pbx_api_service.dart';
 import '../services/sip_webrtc_service.dart';
-import '../theme/corporate_theme.dart';
 
 class RecentsScreen extends StatefulWidget {
   final SipWebRtcService sipService;
@@ -10,6 +10,7 @@ class RecentsScreen extends StatefulWidget {
   final String? myExtension;
   final String? domain;
   final VoidCallback onCallStarted;
+  final void Function(String phone)? onWhatsAppReply;
 
   const RecentsScreen({
     super.key,
@@ -18,6 +19,7 @@ class RecentsScreen extends StatefulWidget {
     this.myExtension,
     this.domain,
     required this.onCallStarted,
+    this.onWhatsAppReply,
   });
 
   @override
@@ -63,7 +65,6 @@ class _RecentsScreenState extends State<RecentsScreen> {
             .trim();
         final rawDir = (m['direction'] ?? '').toString().toLowerCase();
 
-        // Filter to calls involving this extension when myExtension is set
         if (myExt.isNotEmpty &&
             caller != myExt &&
             dest != myExt &&
@@ -101,7 +102,9 @@ class _RecentsScreenState extends State<RecentsScreen> {
 
         parsed.add(
           CallLogEntry(
-            id: (m['uuid'] ?? m['id'] ?? '${peer}_${startedAt.millisecondsSinceEpoch}')
+            id: (m['uuid'] ??
+                    m['id'] ??
+                    '${peer}_${startedAt.millisecondsSinceEpoch}')
                 .toString(),
             peer: peer,
             direction: isInbound ? 'inbound' : 'outbound',
@@ -112,9 +115,7 @@ class _RecentsScreenState extends State<RecentsScreen> {
         );
       }
 
-      if (mounted) {
-        setState(() => _remoteLogs = parsed);
-      }
+      if (mounted) setState(() => _remoteLogs = parsed);
     } catch (_) {
     } finally {
       if (mounted) setState(() => _syncing = false);
@@ -128,16 +129,14 @@ class _RecentsScreenState extends State<RecentsScreen> {
           local.peer == remote.peer &&
           local.direction == remote.direction &&
           (local.startedAt.difference(remote.startedAt).inSeconds).abs() < 30);
-      if (!alreadyExists) {
-        combined.add(remote);
-      }
+      if (!alreadyExists) combined.add(remote);
     }
     combined.sort((a, b) => b.startedAt.compareTo(a.startedAt));
     return combined;
   }
 
   String _formatDuration(int totalSeconds) {
-    if (totalSeconds <= 0) return '0s';
+    if (totalSeconds <= 0) return '';
     final m = totalSeconds ~/ 60;
     final s = totalSeconds % 60;
     return m > 0 ? '${m}m ${s}s' : '${s}s';
@@ -149,13 +148,16 @@ class _RecentsScreenState extends State<RecentsScreen> {
         dt.year == now.year && dt.month == now.month && dt.day == now.day;
     final hh = dt.hour.toString().padLeft(2, '0');
     final mm = dt.minute.toString().padLeft(2, '0');
-    if (isToday) return 'Today $hh:$mm';
+    if (isToday) return '$hh:$mm';
     return '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')} $hh:$mm';
   }
 
   @override
   Widget build(BuildContext context) {
-    final pad = CorporateTheme.pagePadding(context);
+    final accent = Theme.of(context).colorScheme.primary;
+    final textPrimary = HdThemeTokens.textPrimary(context);
+    final textSecondary = HdThemeTokens.textSecondary(context);
+    final hairline = HdThemeTokens.hairlineBorder(context);
 
     return AnimatedBuilder(
       animation: widget.sipService,
@@ -173,24 +175,29 @@ class _RecentsScreenState extends State<RecentsScreen> {
             constraints: const BoxConstraints(maxWidth: 720),
             child: Column(
               children: [
+                // Clean WhatsApp-style filter pill row
                 Padding(
-                  padding: EdgeInsets.fromLTRB(pad, pad, pad, 8),
+                  padding: const EdgeInsets.fromLTRB(16, 10, 10, 6),
                   child: Row(
                     children: [
-                      FilterChip(
-                        label: const Text('All Calls'),
+                      _pillFilter(
+                        context: context,
+                        label: 'All',
                         selected: !_missedOnly,
-                        onSelected: (_) => setState(() => _missedOnly = false),
+                        accent: accent,
+                        onTap: () => setState(() => _missedOnly = false),
                       ),
                       const SizedBox(width: 8),
-                      FilterChip(
-                        label: const Text('Missed'),
+                      _pillFilter(
+                        context: context,
+                        label: 'Missed',
                         selected: _missedOnly,
-                        onSelected: (_) => setState(() => _missedOnly = true),
+                        accent: HdThemeTokens.crimsonAlert,
+                        onTap: () => setState(() => _missedOnly = true),
                       ),
                       const Spacer(),
                       IconButton(
-                        tooltip: 'Sync Recent Calls',
+                        tooltip: 'Sync Calls',
                         onPressed: _syncing ? null : _syncServerCdrs,
                         icon: _syncing
                             ? const SizedBox(
@@ -198,96 +205,141 @@ class _RecentsScreenState extends State<RecentsScreen> {
                                 height: 16,
                                 child: CircularProgressIndicator(strokeWidth: 2),
                               )
-                            : const Icon(Icons.sync_rounded, size: 19),
+                            : Icon(Icons.sync_rounded,
+                                size: 20, color: textSecondary),
                       ),
                       if (sip.callHistory.isNotEmpty)
-                        TextButton.icon(
+                        IconButton(
+                          tooltip: 'Clear Local History',
                           onPressed: sip.clearCallHistory,
-                          icon: const Icon(Icons.delete_outline, size: 18),
-                          label: const Text('Clear'),
+                          icon: Icon(Icons.delete_outline_rounded,
+                              size: 20, color: textSecondary),
                         ),
                     ],
                   ),
                 ),
+                Divider(height: 1, color: hairline),
                 Expanded(
                   child: RefreshIndicator(
                     onRefresh: _syncServerCdrs,
                     child: logs.isEmpty
                         ? ListView(
                             children: [
-                              const SizedBox(height: 80),
+                              const SizedBox(height: 90),
+                              Icon(Icons.call_outlined,
+                                  size: 44,
+                                  color: textSecondary.withValues(alpha: 0.45)),
+                              const SizedBox(height: 12),
                               Center(
                                 child: Text(
                                   _syncing
                                       ? 'Syncing call history...'
                                       : (_missedOnly
-                                          ? 'No missed calls recorded'
+                                          ? 'No missed calls'
                                           : 'No recent calls yet'),
-                                  style: const TextStyle(
-                                    color: CorporateTheme.slate500,
+                                  style: TextStyle(
+                                    color: textSecondary,
                                     fontSize: 15,
+                                    fontWeight: FontWeight.w500,
                                   ),
                                 ),
                               ),
                             ],
                           )
                         : ListView.separated(
-                            padding: EdgeInsets.fromLTRB(pad, 4, pad, pad + 24),
+                            padding: const EdgeInsets.only(bottom: 92),
                             itemCount: logs.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(height: 8),
+                            separatorBuilder: (_, _) => Divider(
+                              height: 1,
+                              indent: 72,
+                              color: hairline,
+                            ),
                             itemBuilder: (context, index) {
                               final item = logs[index];
                               final isMissed = item.disposition == 'missed';
                               final isInbound = item.direction == 'inbound';
+                              final dur = _formatDuration(item.durationSeconds);
+                              final initial = item.peer.trim().isNotEmpty
+                                  ? item.peer.trim()[0].toUpperCase()
+                                  : '#';
 
-                              return Card(
-                                child: ListTile(
-                                  leading: CircleAvatar(
-                                    backgroundColor: isMissed
-                                        ? const Color(0xFFFEE2E2)
-                                        : const Color(0xFFEFF6FF),
-                                    foregroundColor: isMissed
-                                        ? Colors.red.shade700
-                                        : CorporateTheme.brandBlue,
-                                    child: Icon(
+                              return ListTile(
+                                contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 16, vertical: 4),
+                                onTap: isRegistered && sip.activeCall == null
+                                    ? () {
+                                        sip.dial(item.peer);
+                                        widget.onCallStarted();
+                                      }
+                                    : null,
+                                leading: CircleAvatar(
+                                  radius: 22,
+                                  backgroundColor: isMissed
+                                      ? HdThemeTokens.crimsonAlert
+                                          .withValues(alpha: 0.14)
+                                      : accent.withValues(alpha: 0.14),
+                                  child: Text(
+                                    initial,
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 15,
+                                      color: isMissed
+                                          ? HdThemeTokens.crimsonAlert
+                                          : accent,
+                                    ),
+                                  ),
+                                ),
+                                title: Text(
+                                  item.peer,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 15.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: isMissed
+                                        ? HdThemeTokens.crimsonAlert
+                                        : textPrimary,
+                                  ),
+                                ),
+                                subtitle: Row(
+                                  children: [
+                                    Icon(
                                       isInbound
                                           ? (isMissed
-                                              ? Icons.call_missed
-                                              : Icons.call_received)
-                                          : Icons.call_made,
-                                    ),
-                                  ),
-                                  title: Text(
-                                    item.peer,
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.w600,
+                                              ? Icons.call_missed_rounded
+                                              : Icons.call_received_rounded)
+                                          : Icons.call_made_rounded,
+                                      size: 15,
                                       color: isMissed
-                                          ? Colors.red.shade700
-                                          : CorporateTheme.slate900,
+                                          ? HdThemeTokens.crimsonAlert
+                                          : HdThemeTokens.emeraldLive,
                                     ),
-                                  ),
-                                  subtitle: Text(
-                                    '${_formatTimestamp(item.startedAt)} • ${item.disposition.toUpperCase()}${item.durationSeconds > 0 ? ' (${_formatDuration(item.durationSeconds)})' : ''}',
-                                    style: const TextStyle(
-                                      fontSize: 12,
-                                      color: CorporateTheme.slate500,
+                                    const SizedBox(width: 5),
+                                    Text(
+                                      '${_formatTimestamp(item.startedAt)}${dur.isNotEmpty ? ' • $dur' : ''}',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        color: textSecondary,
+                                      ),
                                     ),
-                                  ),
-                                  trailing: IconButton(
-                                    tooltip: 'Call ${item.peer}',
-                                    icon: const Icon(Icons.call),
+                                  ],
+                                ),
+                                trailing: IconButton(
+                                  tooltip: 'Call ${item.peer}',
+                                  icon: Icon(
+                                    Icons.call_outlined,
                                     color: isRegistered
-                                        ? CorporateTheme.brandBlue
-                                        : CorporateTheme.slate500,
-                                    onPressed: isRegistered &&
-                                            sip.activeCall == null
-                                        ? () {
-                                            sip.dial(item.peer);
-                                            widget.onCallStarted();
-                                          }
-                                        : null,
+                                        ? HdThemeTokens.emeraldLive
+                                        : textSecondary.withValues(alpha: 0.4),
+                                    size: 22,
                                   ),
+                                  onPressed:
+                                      isRegistered && sip.activeCall == null
+                                          ? () {
+                                              sip.dial(item.peer);
+                                              widget.onCallStarted();
+                                            }
+                                          : null,
                                 ),
                               );
                             },
@@ -299,6 +351,39 @@ class _RecentsScreenState extends State<RecentsScreen> {
           ),
         );
       },
+    );
+  }
+
+  Widget _pillFilter({
+    required BuildContext context,
+    required String label,
+    required bool selected,
+    required Color accent,
+    required VoidCallback onTap,
+  }) {
+    final bg = selected
+        ? accent.withValues(alpha: 0.16)
+        : HdThemeTokens.subtleBg(context);
+    final fg = selected ? accent : HdThemeTokens.textSecondary(context);
+
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            color: fg,
+          ),
+        ),
+      ),
     );
   }
 }

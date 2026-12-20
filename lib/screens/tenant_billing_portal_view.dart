@@ -466,7 +466,7 @@ class _TenantBillingPortalViewState extends State<TenantBillingPortalView> {
                 seats: 20,
                 features: const [
                   'Up to 20 SIP Extensions',
-                  'LiveKit HD Video & Screen Share',
+                  'HD Video & Screen Share',
                   'Call Recording & Supervisor Wallboard',
                   'AI Receptionist & WhatsApp Omnichannel',
                 ],

@@ -1,0 +1,594 @@
+﻿import 'dart:convert';
+import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+import '../../config/api_config.dart';
+import '../../core/modules/pbx_module.dart';
+import '../../core/theme/hd_theme_tokens.dart';
+
+class WhatsAppOmnichannelModule extends PbxModule {
+  @override
+  String get id => 'whatsapp_omnichannel';
+  @override
+  String get label => 'WhatsApp';
+  @override
+  String get subtitle => 'Shared WABA Inbox & Missed-Call Auto Text-Back';
+  @override
+  IconData get icon => Icons.chat_bubble_rounded;
+  @override
+  PbxModuleSection get section => PbxModuleSection.workspace;
+  @override
+  Widget buildPage(BuildContext context, PbxModuleContext ctx) =>
+      _WhatsAppOmnichannelScreen(ctx: ctx);
+}
+
+class _WhatsAppOmnichannelScreen extends StatefulWidget {
+  final PbxModuleContext ctx;
+  const _WhatsAppOmnichannelScreen({required this.ctx});
+  @override
+  State<_WhatsAppOmnichannelScreen> createState() =>
+      _WhatsAppOmnichannelScreenState();
+}
+
+class _WhatsAppOmnichannelScreenState extends State<_WhatsAppOmnichannelScreen> {
+  static const int _pageSize = 25;
+  final _phoneIdCtrl = TextEditingController();
+  final _tokenCtrl = TextEditingController();
+  final _templateCtrl = TextEditingController(
+    text: 'Hi! Sorry we missed your call at Techskoop Cloud PBX. Reply here or call us back anytime.',
+  );
+  final _searchCtrl = TextEditingController();
+  final _replyCtrl = TextEditingController();
+
+  bool _loadingConfig = true;
+  bool _loadingThreads = false;
+  bool _loadingMessages = false;
+  bool _savingConfig = false;
+  bool _sendingReply = false;
+  bool _autoMissedCallTextBack = true;
+  bool _extensionBlocked = false;
+  String? _inboxError;
+
+  int _threadOffset = 0;
+  int _totalThreads = 0;
+  List> _threads = [];
+  String? _selectedPhone;
+  List> _messages = [];
+
+  @override
+  void initState() {
+    super.initState();
+    _loadConfig();
+    _loadThreads(offset: 0, append: false);
+  }
+
+  Future> _headers() async {
+    final token = await widget.ctx.api.getToken();
+    return <String, String>{
+      'Content-Type': 'application/json',
+      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+    };
+  }
+
+  String _digits(String raw) => raw.replaceAll(RegExp(r'[^\d]'), '').trim();
+
+  void _onError(Object err) {
+    final msg = err.toString().replaceFirst('Exception: ', '');
+    final blocked = msg.contains('allow_whatsapp_inbox_disabled') ||
+        msg.toLowerCase().contains('disabled for this extension');
+    if (!mounted) return;
+    setState(() {
+      _extensionBlocked = blocked;
+      _inboxError = blocked
+          ? 'WhatsApp inbox is disabled for your active PBX extension.'
+          : msg;
+    });
+  }
+
+  Future<void> _loadConfig() async {
+    setState(() => _loadingConfig = true);
+    try {
+      final q = Uri.encodeQueryComponent(widget.ctx.activeDomain);
+      final res = await http.get(
+        Uri.parse('${ApiConfig.baseUrl}/whatsapp/config?domain=$q'),
+        headers: await _headers(),
+      );
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        final decoded = jsonDecode(res.body);
+        if (mounted && decoded is Map && decoded['config'] is Map) {
+          final cfg = decoded['config'] as Map;
+          setState(() {
+            _phoneIdCtrl.text = (cfg['phone_number_id'] ?? '').toString();
+            if ((cfg['missed_call_template'] ?? '').toString().isNotEmpty) {
+              _templateCtrl.text = cfg['missed_call_template'].toString();
+            }
+            _autoMissedCallTextBack = cfg['auto_missed_call'] != false;
+          });
+        }
+      }
+    } catch (_) {}
+    if (mounted) setState(() => _loadingConfig = false);
+  }
+
+  Future<void> _saveConfig() async {
+    setState(() => _savingConfig = true);
+    try {
+      final res = await http.post(
+        Uri.parse('${ApiConfig.baseUrl}/whatsapp/config'),
+        headers: await _headers(),
+        body: jsonEncode({
+          'domain': widget.ctx.activeDomain,
+          'phone_number_id': _phoneIdCtrl.text.trim(),
+          'access_token': _tokenCtrl.text.trim(),
+          'missed_call_template': _templateCtrl.text.trim(),
+          'auto_missed_call': _autoMissedCallTextBack,
+        }),
+      );
+      if (!mounted) return;
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        _tokenCtrl.clear();
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('WhatsApp Cloud API config saved.')),
+        );
+        await Future.wait([_loadConfig(), _loadThreads(offset: 0, append: false)]);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Save failed (${res.statusCode})')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Error: $e')));
+      }
+    } finally {
+      if (mounted) setState(() => _savingConfig = false);
+    }
+  }
+
+  Future<void> _loadThreads({int offset = 0, bool append = false}) async {
+    if (!mounted) return;
+    setState(() {
+      _loadingThreads = true;
+      if (!append) _inboxError = null;
+    });
+    try {
+      final res = await widget.ctx.api.fetchWhatsAppInboxThreads(
+        phone: _searchCtrl.text,
+        limit: _pageSize,
+        offset: offset,
+      );
+      final raw = (res['threads'] as List<dynamic>?) ?? const [];
+      final list = raw.whereType().map((m) => Map<String, dynamic>.from(m)).toList();
+      if (!mounted) return;
+      setState(() {
+        _extensionBlocked = false;
+        _inboxError = null;
+        _threadOffset = offset;
+        _totalThreads = (res['total_threads'] as num?)?.toInt() ?? list.length;
+        _threads = append ? [..._threads, ...list] : list;
+      });
+    } catch (e) {
+      _onError(e);
+    } finally {
+      if (mounted) setState(() => _loadingThreads = false);
+    }
+  }
+
+  Future<void> _selectThread(String phone) async {
+    final clean = _digits(phone);
+    if (clean.isEmpty) return;
+    setState(() {
+      _selectedPhone = clean;
+      _loadingMessages = true;
+      _inboxError = null;
+    });
+    try {
+      final res = await widget.ctx.api.fetchWhatsAppThreadHistory(clean, limit: 100, offset: 0);
+      final raw = (res['messages'] as List<dynamic>?) ?? const [];
+      final list = raw.whereType().map((m) => Map<String, dynamic>.from(m)).toList();
+      if (!mounted) return;
+      setState(() {
+        _extensionBlocked = false;
+        _messages = list;
+      });
+    } catch (e) {
+      _onError(e);
+    } finally {
+      if (mounted) setState(() => _loadingMessages = false);
+    }
+  }
+
+  Future<void> _sendReply() async {
+    final target = _digits(_selectedPhone ?? '');
+    final text = _replyCtrl.text.trim();
+    if (target.isEmpty || text.isEmpty || _sendingReply || _extensionBlocked) return;
+    setState(() {
+      _sendingReply = true;
+      _inboxError = null;
+    });
+    try {
+      await widget.ctx.api.sendWhatsAppInboxReply(
+        to: target,
+        text: text,
+        phoneNumberId: _phoneIdCtrl.text.trim().isNotEmpty ? _phoneIdCtrl.text.trim() : null,
+      );
+      _replyCtrl.clear();
+      await Future.wait([_selectThread(target), _loadThreads(offset: 0, append: false)]);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Reply sent to $target')));
+      }
+    } catch (e) {
+      _onError(e);
+    } finally {
+      if (mounted) setState(() => _sendingReply = false);
+    }
+  }
+
+  @override
+  void dispose() {
+    _phoneIdCtrl.dispose();
+    _tokenCtrl.dispose();
+    _templateCtrl.dispose();
+    _searchCtrl.dispose();
+    _replyCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = widget.ctx.brand.primaryColor;
+    final canAdmin = widget.ctx.isAdminRole || widget.ctx.isSuperAdminRole;
+
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 1180),
+        child: ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            _buildHeader(context),
+            if (_inboxError != null) ...[
+              const SizedBox(height: 12),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFEF2F2),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: const Color(0xFFFECACA)),
+                ),
+                child: Text(
+                  _inboxError!,
+                  style: const TextStyle(color: Color(0xFFB91C1C), fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+            const SizedBox(height: 16),
+            _buildInboxCard(context, accent),
+            const SizedBox(height: 16),
+            if (canAdmin)
+              _buildAdminCard(context, accent)
+            else if (!_loadingConfig)
+              Container(
+                padding: const EdgeInsets.all(16),
+                decoration: HdThemeTokens.hdCardDecoration(context),
+                child: Text(
+                  'WhatsApp Cloud API credentials are managed by your tenant administrator.',
+                  style: TextStyle(color: HdThemeTokens.textSecondary(context), fontSize: 13),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: HdThemeTokens.hdCardDecoration(context),
+      child: Row(
+        children: [
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFF10B981).withValues(alpha: 0.16),
+              borderRadius: BorderRadius.circular(14),
+            ),
+            child: const Icon(Icons.chat_bubble_rounded, color: Color(0xFF10B981), size: 26),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'WhatsApp Business Cloud Omnichannel',
+                  style: TextStyle(
+                    color: HdThemeTokens.textPrimary(context),
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  'Voice Domain: ${widget.ctx.activeDomain} • Thread Inbox, History & Outbound Reply',
+                  style: TextStyle(color: HdThemeTokens.textSecondary(context), fontSize: 12.5),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: 'Refresh Inbox',
+            onPressed: () async {
+              await _loadThreads(offset: 0, append: false);
+              if (_selectedPhone != null) await _selectThread(_selectedPhone!);
+            },
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildInboxCard(BuildContext context, Color accent) {
+    final wide = MediaQuery.sizeOf(context).width >= 860;
+    final left = _buildThreadList(context, accent);
+    final right = _buildConversation(context, accent);
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: HdThemeTokens.hdCardDecoration(context),
+      child: wide
+          ? SizedBox(
+              height: 520,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  SizedBox(width: 330, child: left),
+                  const VerticalDivider(width: 24),
+                  Expanded(child: right),
+                ],
+              ),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SizedBox(height: 260, child: left),
+                const Divider(height: 24),
+                SizedBox(height: 360, child: right),
+              ],
+            ),
+    );
+  }
+
+  Widget _buildThreadList(BuildContext context, Color accent) {
+    final canMore = _threads.length < _totalThreads;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _searchCtrl,
+                enabled: !_extensionBlocked,
+                onSubmitted: (_) => _loadThreads(offset: 0, append: false),
+                decoration: const InputDecoration(
+                  isDense: true,
+                  hintText: 'Filter phone...',
+                  prefixIcon: Icon(Icons.search_rounded, size: 18),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            FilledButton.tonal(
+              onPressed: _loadingThreads || _extensionBlocked
+                  ? null
+                  : () => _loadThreads(offset: 0, append: false),
+              child: const Text('Go'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Expanded(
+          child: _loadingThreads && _threads.isEmpty
+              ? const Center(child: CircularProgressIndicator())
+              : _threads.isEmpty
+                  ? Center(
+                      child: Text(
+                        _extensionBlocked ? 'Inbox locked for extension.' : 'No threads yet.',
+                        style: TextStyle(color: HdThemeTokens.textSecondary(context), fontSize: 13),
+                      ),
+                    )
+                  : ListView.separated(
+                      itemCount: _threads.length,
+                      separatorBuilder: (_, _) => const Divider(height: 8),
+                      itemBuilder: (context, i) {
+                        final t = _threads[i];
+                        final phone = (t['contact_phone'] ?? '').toString();
+                        final selected = _digits(phone) == _selectedPhone;
+                        final count = (t['message_count'] as num?)?.toInt() ?? 0;
+                        final lastBody = (t['last_message_body'] ?? '').toString();
+                        return Material(
+                          color: selected ? accent.withValues(alpha: 0.14) : Colors.transparent,
+                          borderRadius: BorderRadius.circular(12),
+                          child: ListTile(
+                            dense: true,
+                            leading: const Icon(Icons.person_rounded, color: Color(0xFF10B981)),
+                            title: Text(phone.isEmpty ? 'Unknown' : phone,
+                                style: const TextStyle(fontWeight: FontWeight.w700)),
+                            subtitle: Text(lastBody, maxLines: 1, overflow: TextOverflow.ellipsis),
+                            trailing: Text('$count',
+                                style: TextStyle(fontWeight: FontWeight.w700, color: accent)),
+                            onTap: () => _selectThread(phone),
+                          ),
+                        );
+                      },
+                    ),
+        ),
+        if (canMore) ...[
+          const SizedBox(height: 8),
+          OutlinedButton(
+            onPressed: _loadingThreads || _extensionBlocked
+                ? null
+                : () => _loadThreads(offset: _threadOffset + _pageSize, append: true),
+            child: Text('Load More (${_threads.length}/$_totalThreads)'),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildConversation(BuildContext context, Color accent) {
+    if (_selectedPhone == null || _selectedPhone!.isEmpty) {
+      return Center(
+        child: Text(
+          'Select a conversation thread to view history and reply.',
+          style: TextStyle(color: HdThemeTokens.textSecondary(context)),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Thread: $_selectedPhone',
+                style: TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 15,
+                  color: HdThemeTokens.textPrimary(context),
+                ),
+              ),
+            ),
+            IconButton(
+              onPressed: _loadingMessages || _extensionBlocked
+                  ? null
+                  : () => _selectThread(_selectedPhone!),
+              icon: const Icon(Icons.refresh_rounded, size: 19),
+            ),
+          ],
+        ),
+        const Divider(height: 12),
+        Expanded(
+          child: _loadingMessages
+              ? const Center(child: CircularProgressIndicator())
+              : ListView.builder(
+                  itemCount: _messages.length,
+                  itemBuilder: (context, i) {
+                    final m = _messages[i];
+                    final out = (m['direction'] ?? '').toString() == 'outbound';
+                    return Align(
+                      alignment: out ? Alignment.centerRight : Alignment.centerLeft,
+                      child: Container(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                        constraints: const BoxConstraints(maxWidth: 440),
+                        decoration: BoxDecoration(
+                          color: out
+                              ? accent.withValues(alpha: 0.16)
+                              : HdThemeTokens.subtleBg(context),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          (m['message_body'] ?? '').toString(),
+                          style: TextStyle(fontSize: 13.5, color: HdThemeTokens.textPrimary(context)),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
+        const SizedBox(height: 10),
+        Row(
+          children: [
+            Expanded(
+              child: TextField(
+                controller: _replyCtrl,
+                enabled: !_sendingReply && !_extensionBlocked,
+                onSubmitted: (_) => _sendReply(),
+                decoration: InputDecoration(
+                  isDense: true,
+                  hintText: _extensionBlocked
+                      ? 'WhatsApp reply disabled for extension'
+                      : 'Write a WhatsApp reply...',
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            FilledButton.icon(
+              onPressed: _sendingReply || _extensionBlocked ? null : _sendReply,
+              style: FilledButton.styleFrom(backgroundColor: accent),
+              icon: const Icon(Icons.send_rounded, size: 17),
+              label: Text(_sendingReply ? 'Sending...' : 'Send'),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAdminCard(BuildContext context, Color accent) {
+    return Container(
+      padding: const EdgeInsets.all(20),
+      decoration: HdThemeTokens.hdCardDecoration(context),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Meta WhatsApp Cloud API & Missed-Call Automation',
+            style: TextStyle(
+              color: HdThemeTokens.textPrimary(context),
+              fontWeight: FontWeight.w700,
+              fontSize: 15,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _phoneIdCtrl,
+                  decoration: const InputDecoration(labelText: 'WABA Phone Number ID'),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: TextField(
+                  controller: _tokenCtrl,
+                  obscureText: true,
+                  decoration: const InputDecoration(labelText: 'Permanent System User Access Token'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Material(
+            color: Colors.transparent,
+            child: SwitchListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _autoMissedCallTextBack,
+              onChanged: (v) => setState(() => _autoMissedCallTextBack = v),
+              title: const Text('Auto-send WhatsApp message on unanswered inbound calls'),
+              subtitle: const Text('Triggered automatically from FreeSWITCH CDR hangup cause NO_ANSWER / USER_BUSY'),
+            ),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            controller: _templateCtrl,
+            maxLines: 2,
+            decoration: const InputDecoration(labelText: 'Missed-Call WhatsApp Follow-Up Message'),
+          ),
+          const SizedBox(height: 14),
+          FilledButton.icon(
+            onPressed: _savingConfig ? null : _saveConfig,
+            style: FilledButton.styleFrom(backgroundColor: accent),
+            icon: const Icon(Icons.save_rounded, size: 18),
+            label: Text(_savingConfig ? 'Saving WABA...' : 'Save WhatsApp Integration'),
+          ),
+        ],
+      ),
+    );
+  }
+}

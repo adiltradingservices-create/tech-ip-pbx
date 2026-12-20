@@ -85,9 +85,11 @@ class SipWebRtcService extends ChangeNotifier implements SipUaHelperListener {
   bool isCameraMuted = false;
   bool isScreenSharing = false;
   bool get hasLocalVideo =>
-      _localMediaStream != null && _localMediaStream!.getVideoTracks().isNotEmpty;
+      _localMediaStream != null &&
+      _localMediaStream!.getVideoTracks().isNotEmpty;
   bool get hasRemoteVideo =>
-      _remoteMediaStream != null && _remoteMediaStream!.getVideoTracks().isNotEmpty;
+      _remoteMediaStream != null &&
+      _remoteMediaStream!.getVideoTracks().isNotEmpty;
 
   Future<void> ensureVideoRenderers() async {
     if (_renderersInitialized) return;
@@ -104,6 +106,8 @@ class SipWebRtcService extends ChangeNotifier implements SipUaHelperListener {
   String _currentCallDirection = 'outbound';
   String _currentCallPeer = '';
   bool _currentCallRecorded = false;
+  String? _transferredToPeer;
+  int _callGeneration = 0;
 
   SipWebRtcService() {
     _helper.addSipUaHelperListener(this);
@@ -121,9 +125,9 @@ class SipWebRtcService extends ChangeNotifier implements SipUaHelperListener {
         _callHistory
           ..clear()
           ..addAll(
-            decoded
-                .whereType()
-                .map((e) => CallLogEntry.fromJson(Map<String, dynamic>.from(e))),
+            decoded.whereType().map(
+                  (e) => CallLogEntry.fromJson(Map<String, dynamic>.from(e)),
+                ),
           );
         notifyListeners();
       }
@@ -170,6 +174,23 @@ class SipWebRtcService extends ChangeNotifier implements SipUaHelperListener {
       ),
     );
     _persistCallHistory();
+  }
+
+  void _resetCallState() {
+    _callGeneration++;
+    unawaited(_resetAudioRouting());
+    unawaited(_clearVideoStreams());
+    activeCall = null;
+    isMuted = false;
+    isOnHold = false;
+    isIncomingCall = false;
+    isOutgoingRinging = false;
+    isCallConnected = false;
+    callStatusLabel = '';
+    remoteIdentity = '';
+    _transferredToPeer = null;
+    _currentCallStart = null;
+    _currentCallAnsweredAt = null;
   }
 
   Future<void> _initNotifications() async {
@@ -254,7 +275,14 @@ class SipWebRtcService extends ChangeNotifier implements SipUaHelperListener {
             r'if ($f) { (New-Object System.Media.SoundPlayer $f).PlaySync() } else { [console]::beep(880, 450) }';
         Process.start(
           'powershell',
-          ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-Command', psCmd],
+          [
+            '-NoProfile',
+            '-NonInteractive',
+            '-WindowStyle',
+            'Hidden',
+            '-Command',
+            psCmd,
+          ],
         ).then((proc) {
           _windowsRingProcess = proc;
         });
@@ -355,13 +383,18 @@ class SipWebRtcService extends ChangeNotifier implements SipUaHelperListener {
 
     final extNumber = extensionAuth['extension_number'].toString().trim();
     final sipPassword = extensionAuth['sip_password'].toString().trim();
-    final displayName = (extensionAuth['display_name'] ?? extNumber).toString().trim();
+    final displayName =
+        (extensionAuth['display_name'] ?? extNumber).toString().trim();
 
-    if (wssUrl.isEmpty || sipDomain.isEmpty || extNumber.isEmpty || sipPassword.isEmpty) {
+    if (wssUrl.isEmpty ||
+        sipDomain.isEmpty ||
+        extNumber.isEmpty ||
+        sipPassword.isEmpty) {
       return;
     }
 
-    final sessionKey = '$wssUrl|$sipDomain|$extNumber|$sipPassword|$displayName';
+    final sessionKey =
+        '$wssUrl|$sipDomain|$extNumber|$sipPassword|$displayName';
     final alreadyLive = _activeSessionKey == sessionKey &&
         registrationState == RegistrationStateEnum.REGISTERED;
     if (alreadyLive) {
@@ -374,7 +407,6 @@ class SipWebRtcService extends ChangeNotifier implements SipUaHelperListener {
       registrationState = RegistrationStateEnum.NONE;
     }
     _activeSessionKey = sessionKey;
-
 
     final settings = UaSettings()
       ..transportType = TransportType.WS
@@ -396,12 +428,14 @@ class SipWebRtcService extends ChangeNotifier implements SipUaHelperListener {
     _wssKeepAliveTimer?.cancel();
     _wssKeepAliveTimer = Timer.periodic(const Duration(seconds: 20), (_) {
       if (registrationState == RegistrationStateEnum.REGISTERED) {
-        try { _helper.register(); } catch (_) {}
+        try {
+          _helper.register();
+        } catch (_) {}
       }
     });
   }
 
-Future<MediaStream?> _acquireCallMediaStream({required bool video}) async {
+  Future<MediaStream?> _acquireCallMediaStream({required bool video}) async {
     try {
       final stream = await navigator.mediaDevices.getUserMedia(<String, dynamic>{
         'audio': true,
@@ -429,12 +463,15 @@ Future<MediaStream?> _acquireCallMediaStream({required bool video}) async {
   Future<void> dial(String targetNumber, {bool video = false}) async {
     final clean = targetNumber.trim();
     if (clean.isEmpty) return;
+    _callGeneration++;
+    _transferredToPeer = null;
     MediaStream? preStream;
     if (video) {
       await ensureVideoRenderers();
       preStream = await _acquireCallMediaStream(video: true);
     }
-    final effectiveVideo = video && (preStream != null && preStream.getVideoTracks().isNotEmpty);
+    final effectiveVideo =
+        video && (preStream != null && preStream.getVideoTracks().isNotEmpty);
     isIncomingCall = false;
     isOutgoingRinging = false;
     isCallConnected = false;
@@ -467,13 +504,14 @@ Future<MediaStream?> _acquireCallMediaStream({required bool video}) async {
   }
 
   Future<void> answer({bool video = false}) async {
-    _stopIncomingAlert();
+    unawaited(_stopIncomingAlert());
     MediaStream? preStream;
     if (video) {
       await ensureVideoRenderers();
       preStream = await _acquireCallMediaStream(video: true);
     }
-    final effectiveVideo = video && (preStream != null && preStream.getVideoTracks().isNotEmpty);
+    final effectiveVideo =
+        video && (preStream != null && preStream.getVideoTracks().isNotEmpty);
     isVideoCall = effectiveVideo;
     isCameraMuted = false;
     isScreenSharing = false;
@@ -488,12 +526,17 @@ Future<MediaStream?> _acquireCallMediaStream({required bool video}) async {
     if (preStream != null) {
       opts['mediaStream'] = preStream;
     }
-    activeCall?.answer(opts);
+    try {
+      activeCall?.answer(opts);
+    } catch (e) {
+      debugPrint('SIP answer error: $e');
+    }
     notifyListeners();
   }
 
   void toggleCameraMute() {
-    final tracks = _localMediaStream?.getVideoTracks() ?? const <MediaStreamTrack>[];
+    final tracks =
+        _localMediaStream?.getVideoTracks() ?? const <MediaStreamTrack>[];
     if (tracks.isEmpty) return;
     isCameraMuted = !isCameraMuted;
     for (final t in tracks) {
@@ -503,7 +546,8 @@ Future<MediaStream?> _acquireCallMediaStream({required bool video}) async {
   }
 
   Future<void> switchCamera() async {
-    final tracks = _localMediaStream?.getVideoTracks() ?? const <MediaStreamTrack>[];
+    final tracks =
+        _localMediaStream?.getVideoTracks() ?? const <MediaStreamTrack>[];
     if (tracks.isEmpty || kIsWeb) return;
     try {
       await Helper.switchCamera(tracks.first);
@@ -524,7 +568,8 @@ Future<MediaStream?> _acquireCallMediaStream({required bool video}) async {
     }
 
     try {
-      final displayStream = await navigator.mediaDevices.getDisplayMedia(<String, dynamic>{
+      final displayStream =
+          await navigator.mediaDevices.getDisplayMedia(<String, dynamic>{
         'video': true,
         'audio': false,
       });
@@ -570,7 +615,8 @@ Future<MediaStream?> _acquireCallMediaStream({required bool video}) async {
     isScreenSharing = false;
 
     final pc = activeCall?.peerConnection;
-    final camTracks = _localMediaStream?.getVideoTracks() ?? const <MediaStreamTrack>[];
+    final camTracks =
+        _localMediaStream?.getVideoTracks() ?? const <MediaStreamTrack>[];
     if (pc != null && camTracks.isNotEmpty) {
       final senders = await pc.getSenders();
       for (final s in senders) {
@@ -591,44 +637,107 @@ Future<MediaStream?> _acquireCallMediaStream({required bool video}) async {
       await _screenShareStream?.dispose();
     } catch (_) {}
     _screenShareStream = null;
+    try {
+      _localMediaStream?.getTracks().forEach((t) => t.stop());
+      await _localMediaStream?.dispose();
+    } catch (_) {}
     _localMediaStream = null;
     _remoteMediaStream = null;
     isVideoCall = false;
     isCameraMuted = false;
     isScreenSharing = false;
     if (_renderersInitialized) {
-      localRenderer.srcObject = null;
-      remoteRenderer.srcObject = null;
+      try {
+        localRenderer.srcObject = null;
+        remoteRenderer.srcObject = null;
+      } catch (_) {}
+    }
+  }
+
+  void _terminateSipCall(Call? call, {required bool wasIncomingUnanswered}) {
+    if (call == null) return;
+    try {
+      final dynamic session = call.session;
+      if (session == null) {
+        debugPrint('SIP session is null; skipping terminate()');
+        return;
+      }
+      if (wasIncomingUnanswered) {
+        session.terminate(<String, dynamic>{
+          'status_code': 487,
+          'reason_phrase': 'Request Terminated',
+          'extraHeaders': <String>[],
+        });
+      } else {
+        session.terminate(<String, dynamic>{
+          'extraHeaders': <String>[],
+        });
+      }
+    } catch (e, st) {
+      debugPrint('SIP session.terminate error: $e\n$st');
     }
   }
 
   void hangup() {
-    _stopIncomingAlert();
-    activeCall?.hangup();
+    unawaited(_stopIncomingAlert());
+    final call = activeCall;
+    final peer = remoteIdentity.contains('@')
+        ? remoteIdentity.split('@').first.trim()
+        : remoteIdentity.trim();
+    final transferPeer = _transferredToPeer?.trim() ?? '';
+    final wasIncomingUnanswered = isIncomingCall && !isCallConnected;
+
+    debugPrint(
+      'SIP hangup triggered: peer=$peer transferPeer=$transferPeer incomingUnanswered=$wasIncomingUnanswered',
+    );
+    _terminateSipCall(call, wasIncomingUnanswered: wasIncomingUnanswered);
+
+    // Out-of-band fallback signal so mobile/transferred leg closes immediately
+    final targets = <String>{
+      if (peer.isNotEmpty) peer,
+      if (transferPeer.isNotEmpty) transferPeer,
+    };
+    for (final target in targets) {
+      try {
+        _helper.sendMessage(target, jsonEncode({'type': 'sip_hangup'}));
+      } catch (_) {}
+    }
+
+    _finalizeCurrentCallLog(wasIncomingUnanswered ? 'missed' : 'unanswered');
+    _resetCallState();
+    notifyListeners();
   }
 
   void toggleMute() {
     if (activeCall == null) return;
-    if (isMuted) {
-      activeCall!.unmute(true, false);
-      isMuted = false;
-    } else {
-      activeCall!.mute(true, false);
-      isMuted = true;
+    try {
+      if (isMuted) {
+        activeCall!.unmute(true, false);
+        isMuted = false;
+      } else {
+        activeCall!.mute(true, false);
+        isMuted = true;
+      }
+    } catch (e) {
+      debugPrint('Toggle mute error: $e');
     }
     notifyListeners();
   }
 
   void toggleHold() {
     if (activeCall == null) return;
-    if (isOnHold) {
-      activeCall!.unhold();
-      isOnHold = false;
-      callStatusLabel = 'In Call';
-    } else {
-      activeCall!.hold();
-      isOnHold = true;
-      callStatusLabel = 'On Hold';
+    try {
+      if (isOnHold) {
+        activeCall!.unhold();
+        isOnHold = false;
+        callStatusLabel = 'In Call';
+      } else {
+        activeCall!.hold();
+        isOnHold = true;
+        callStatusLabel = 'On Hold';
+      }
+    } catch (e) {
+      debugPrint('Toggle hold error: $e');
     }
     notifyListeners();
   }
@@ -644,6 +753,7 @@ Future<MediaStream?> _acquireCallMediaStream({required bool video}) async {
     }
     notifyListeners();
   }
+
   String? selectedAudioOutputId;
 
   Future<List<MediaDeviceInfo>> getAudioOutputDevices() async {
@@ -670,11 +780,20 @@ Future<MediaStream?> _acquireCallMediaStream({required bool video}) async {
   void blindTransfer(String targetExtension) {
     final clean = targetExtension.trim();
     if (activeCall == null || clean.isEmpty) return;
-    activeCall!.refer(clean);
+    _transferredToPeer = clean;
+    try {
+      activeCall!.refer(clean);
+    } catch (e) {
+      debugPrint('Blind transfer error: $e');
+    }
   }
 
   void sendDtmf(String tone) {
-    activeCall?.sendDTMF(tone);
+    try {
+      activeCall?.sendDTMF(tone);
+    } catch (e) {
+      debugPrint('Send DTMF error: $e');
+    }
   }
 
   Future<void> _applyCurrentSpeakerRoute() async {
@@ -715,8 +834,6 @@ Future<MediaStream?> _acquireCallMediaStream({required bool video}) async {
     activeCall = call;
     callState = state.state;
 
-
-
     if (call.remote_identity != null && call.remote_identity!.isNotEmpty) {
       remoteIdentity = call.remote_identity!;
       _currentCallPeer = remoteIdentity;
@@ -725,7 +842,10 @@ Future<MediaStream?> _acquireCallMediaStream({required bool video}) async {
     final bool inbound =
         (call.direction?.toString() ?? '').toUpperCase().contains('INCOMING');
     final bool wasIncoming = isIncomingCall;
-    debugPrint('SIP callStateChanged: dir=${call.direction} state=${state.state.name}');
+    final int gen = _callGeneration;
+    debugPrint(
+      'SIP callStateChanged: dir=${call.direction} state=${state.state.name} gen=$gen',
+    );
 
     if (state.state == CallStateEnum.STREAM && state.stream != null) {
       final stream = state.stream!;
@@ -734,7 +854,8 @@ Future<MediaStream?> _acquireCallMediaStream({required bool video}) async {
       debugPrint(
         'SIP STREAM event: orig=$orig isLocal=$isLocal audioTracks=${stream.getAudioTracks().length} videoTracks=${stream.getVideoTracks().length}',
       );
-      ensureVideoRenderers().then((_) async {
+      ensureVideoRenderers().then((_) {
+        if (gen != _callGeneration || activeCall == null) return;
         if (isLocal) {
           _localMediaStream = stream;
           if (!isScreenSharing) {
@@ -771,7 +892,7 @@ Future<MediaStream?> _acquireCallMediaStream({required bool video}) async {
         isOutgoingRinging = false;
         callStatusLabel = 'Incoming Call';
         if (!wasIncoming && !isBusyInExternalCall) {
-          _startIncomingAlert(remoteIdentity);
+          unawaited(_startIncomingAlert(remoteIdentity));
         }
       } else {
         isIncomingCall = false;
@@ -783,7 +904,7 @@ Future<MediaStream?> _acquireCallMediaStream({required bool video}) async {
         isOutgoingRinging = false;
         callStatusLabel = 'Incoming Call';
         if (!wasIncoming && !isBusyInExternalCall) {
-          _startIncomingAlert(remoteIdentity);
+          unawaited(_startIncomingAlert(remoteIdentity));
         }
       } else {
         isIncomingCall = false;
@@ -791,22 +912,22 @@ Future<MediaStream?> _acquireCallMediaStream({required bool video}) async {
         callStatusLabel = 'Ringing...';
       }
     } else if (state.state == CallStateEnum.CONFIRMED) {
-      _stopIncomingAlert();
+      unawaited(_stopIncomingAlert());
       _currentCallAnsweredAt ??= DateTime.now();
       isIncomingCall = false;
       isOutgoingRinging = false;
       isCallConnected = true;
       callStatusLabel = isOnHold ? 'On Hold' : 'In Call';
-      _applyCurrentSpeakerRoute();
+      unawaited(_applyCurrentSpeakerRoute());
     } else if (state.state == CallStateEnum.ACCEPTED) {
-      _stopIncomingAlert();
+      unawaited(_stopIncomingAlert());
       if (inbound) {
         _currentCallAnsweredAt ??= DateTime.now();
         isIncomingCall = false;
         isOutgoingRinging = false;
         isCallConnected = true;
         callStatusLabel = isOnHold ? 'On Hold' : 'In Call';
-        _applyCurrentSpeakerRoute();
+        unawaited(_applyCurrentSpeakerRoute());
       }
     } else if (state.state == CallStateEnum.HOLD) {
       isOnHold = true;
@@ -816,24 +937,13 @@ Future<MediaStream?> _acquireCallMediaStream({required bool video}) async {
       callStatusLabel = 'In Call';
     } else if (state.state == CallStateEnum.ENDED ||
         state.state == CallStateEnum.FAILED) {
-      _stopIncomingAlert();
+      unawaited(_stopIncomingAlert());
       _finalizeCurrentCallLog(
         inbound
             ? 'missed'
             : (state.state == CallStateEnum.FAILED ? 'failed' : 'unanswered'),
       );
-      _resetAudioRouting();
-      _clearVideoStreams();
-      activeCall = null;
-      isMuted = false;
-      isOnHold = false;
-      isIncomingCall = false;
-      isOutgoingRinging = false;
-      isCallConnected = false;
-      callStatusLabel = '';
-      remoteIdentity = '';
-      _currentCallStart = null;
-      _currentCallAnsweredAt = null;
+      _resetCallState();
     } else {
       callStatusLabel = state.state.name;
     }
@@ -850,13 +960,17 @@ Future<MediaStream?> _acquireCallMediaStream({required bool video}) async {
   }
 
   void stopExternalRingAlert() {
-    _stopIncomingAlert();
+    unawaited(_stopIncomingAlert());
   }
 
   void sendLiveKitSignal(String targetExtension, Map<String, dynamic> payload) {
     final clean = targetExtension.trim();
     if (clean.isEmpty) return;
-    _helper.sendMessage(clean, jsonEncode(payload));
+    try {
+      _helper.sendMessage(clean, jsonEncode(payload));
+    } catch (e) {
+      debugPrint('sendLiveKitSignal error: $e');
+    }
   }
 
   @override
@@ -869,13 +983,33 @@ Future<MediaStream?> _acquireCallMediaStream({required bool video}) async {
     try {
       final decoded = jsonDecode(raw);
       if (decoded is Map<String, dynamic> &&
+          decoded['type']?.toString() == 'sip_hangup') {
+        debugPrint('Received remote sip_hangup fallback signal');
+        if (activeCall != null) {
+          unawaited(_stopIncomingAlert());
+          final wasIncomingUnanswered = isIncomingCall && !isCallConnected;
+          _terminateSipCall(
+            activeCall,
+            wasIncomingUnanswered: wasIncomingUnanswered,
+          );
+          _finalizeCurrentCallLog(wasIncomingUnanswered ? 'missed' : 'ended');
+          _resetCallState();
+          notifyListeners();
+        }
+        return;
+      }
+      if (decoded is Map<String, dynamic> &&
           decoded['type']?.toString().startsWith('livekit_') == true) {
         final sigType = decoded['type']?.toString() ?? '';
         final fromExt = decoded['from']?.toString() ?? 'Unknown';
         if (sigType == 'livekit_invite' && !isBusyInExternalCall) {
-          _startIncomingAlert('Ext $fromExt (HD Video)');
+          unawaited(_startIncomingAlert('Ext $fromExt (HD Video)'));
         } else if (sigType == 'livekit_decline' || sigType == 'livekit_hangup') {
-          _stopIncomingAlert();
+          unawaited(_stopIncomingAlert());
+          if (activeCall != null && !isCallConnected) {
+            _resetCallState();
+            notifyListeners();
+          }
         }
         onLiveKitSignal?.call(decoded);
       }
@@ -890,8 +1024,13 @@ Future<MediaStream?> _acquireCallMediaStream({required bool video}) async {
 
   @override
   void dispose() {
-    _stopIncomingAlert();
-    if (_renderersInitialized) { localRenderer.dispose(); remoteRenderer.dispose(); }
+    _wssKeepAliveTimer?.cancel();
+    unawaited(_stopIncomingAlert());
+    unawaited(_clearVideoStreams());
+    if (_renderersInitialized) {
+      localRenderer.dispose();
+      remoteRenderer.dispose();
+    }
     _helper.removeSipUaHelperListener(this);
     super.dispose();
   }

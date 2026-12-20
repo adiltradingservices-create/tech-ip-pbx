@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../config/api_config.dart';
 import '../models/tenant_brand_config.dart';
 import '../services/pbx_api_service.dart';
+import '../core/theme/hd_theme_tokens.dart';
 import '../theme/corporate_theme.dart';
 import 'ai_onboarding_screen.dart';
 
@@ -207,10 +208,9 @@ class _LoginScreenState extends State<LoginScreen> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text(
-                  'Paste a techskooppbx://provision?token=... link or session token to bind your extension.',
+                Text('Paste a techskooppbx://provision?token=... link or session token to bind your extension.',
                   style:
-                      TextStyle(fontSize: 12.5, color: CorporateTheme.slate500),
+                      TextStyle(fontSize: 12.5, color: HdThemeTokens.textSecondary(context)),
                 ),
                 const SizedBox(height: 12),
                 TextField(
@@ -370,9 +370,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     Text(
                       brandCfg.tagline,
                       textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        color: CorporateTheme.slate500,
+                      style: TextStyle(fontSize: 12.5, color: HdThemeTokens.textSecondary(context),
                       ),
                     ),
                     const SizedBox(height: 18),
@@ -533,13 +531,13 @@ class _LoginScreenState extends State<LoginScreen> {
                       label: const Text('Paste Magic Provision Link / Token'),
                     ),
                     const SizedBox(height: 10),
-                    const Divider(color: CorporateTheme.borderSubtle),
+                    Divider(color: HdThemeTokens.hairlineBorder(context)),
                     const SizedBox(height: 12),
                     OutlinedButton.icon(
                       style: OutlinedButton.styleFrom(
                         padding: const EdgeInsets.symmetric(vertical: 12),
                         side:
-                            const BorderSide(color: CorporateTheme.borderSubtle),
+                            BorderSide(color: HdThemeTokens.hairlineBorder(context)),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(10),
                         ),
