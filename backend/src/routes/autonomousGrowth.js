@@ -5,6 +5,7 @@ const { requireAuth, requireRole } = require('../middleware/auth');
 const aiArchitect = require('../services/aiArchitect');
 
 const router = express.Router();
+const { handleMissedCallAutoTextBack } = require('../services/whatsappMissedCall');
 
 async function sendWhatsAppMessage(phoneOrChatId, text) {
   const wahaUrl = (process.env.WAHA_API_URL || '').trim().replace(/\/$/, '');
@@ -46,12 +47,13 @@ router.post('/missed-call', async (req, res) => {
       return res.status(404).json({ message: 'Tenant domain not found.' });
     }
 
-    const companyName = tenant.metadata_json?.branding?.app_name || tenant.company_name;
-    const replyText =
-      `Hi! Sorry we missed your call at *${companyName}* (Ext ${called_extension || 'Reception'}). ` +
-      `How can our team assist you today? Reply here and we will get right back to you.`;
-
-    const waResult = await sendWhatsAppMessage(cleanCaller, replyText).catch((e) => ({
+    const tenantKey = tenant.code || tenant.id;
+    const waResult = await handleMissedCallAutoTextBack({
+      tenantId: tenantKey,
+      extensionNumber: called_extension,
+      callerNumber: cleanCaller,
+      hangupCause: hangup_cause || 'NO_ANSWER',
+    }).catch((e) => ({
       sent: false,
       reason: e.message,
     }));

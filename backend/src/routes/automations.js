@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const { handleMissedCallAutoTextBack } = require('../services/whatsappMissedCall');
 const db = require('../db');
 const { requireAuth } = require('../middleware/auth');
 
@@ -46,44 +47,48 @@ router.post('/missed-call-rules', requireAuth, async (req, res) => {
 
 router.post('/missed-call-trigger', requireAuth, async (req, res) => {
   try {
-    const { tenant_code, caller_number, company_name } = req.body;
-    const code = String(tenant_code || '').toUpperCase();
+    const role = String(req.user?.role || '').toLowerCase();
+    const requestedTenant = String(req.body?.tenant_code || req.body?.tenant_id || '').trim();
+    const userTenant = String(req.user?.tenant_id || req.user?.tenant_code || '').trim();
+    const code = (role === 'super_admin' ? (requestedTenant || userTenant) : userTenant).toUpperCase();
+
+    if (!code) {
+      return res.status(400).json({ error: 'Tenant identifier is required' });
+    }
+    if (role !== 'super_admin' && requestedTenant && requestedTenant.toUpperCase() !== code) {
+      return res.status(403).json({ error: 'Forbidden: cross-tenant access denied' });
+    }
+
+    const { caller_number, company_name, extension_number, called_extension, hangup_cause } = req.body || {};
     const { rows: rules } = await db.query(
-      'SELECT * FROM whatsapp_missed_call_rules WHERE tenant_code = $1 AND enabled = true LIMIT 1',
+      'SELECT * FROM whatsapp_missed_call_rules WHERE UPPER(tenant_code) = $1 AND enabled = true LIMIT 1',
       [code]
     );
-    if (!rules.length) {
-      return res.json({ ok: false, skipped: true, reason: 'Rule disabled or not configured' });
-    }
-    const rule = rules[0];
-    const cleanPhone = String(caller_number || '').replace(/\D/g, '');
-    const text = rule.message_template.replace('{{company_name}}', company_name || code);
 
-    let sendStatus = 'sent';
-    let wahaResp = '';
-    try {
-      const r = await fetch(`${WAHA_URL}/api/sendText`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          session: rule.waha_session || 'default',
-          chatId: `${cleanPhone}@c.us`,
-          text,
-        }),
+    const extNum = extension_number || called_extension || null;
+    const cause = hangup_cause || 'NO_ANSWER';
+    const cooldownMin = Number(rules[0]?.cooldown_minutes) || 15;
+
+    const waResult = await handleMissedCallAutoTextBack({
+      tenantId: code,
+      extensionNumber: extNum,
+      callerNumber: caller_number,
+      hangupCause: cause,
+      cooldownMinutes: cooldownMin,
+    });
+
+    if (!waResult.sent) {
+      return res.json({
+        ok: false,
+        skipped: true,
+        reason: waResult.reason || (rules.length ? 'Not eligible for auto text-back' : 'Rule disabled or not configured'),
       });
-      wahaResp = await r.text();
-      if (!r.ok) sendStatus = 'failed';
-    } catch (e) {
-      sendStatus = 'queued';
-      wahaResp = e.message;
     }
 
-    await db.query(
-      'INSERT INTO whatsapp_missed_call_logs (tenant_code, caller_number, status, waha_response) VALUES ($1, $2, $3, $4)',
-      [code, caller_number, sendStatus, wahaResp.slice(0, 500)]
-    );
+    const text = (rules[0]?.message_template || 'Sorry we missed your call at {{company_name}}.')
+      .replace('{{company_name}}', company_name || code);
 
-    res.json({ ok: true, status: sendStatus, message: text });
+    res.json({ ok: true, status: 'sent', message: text, whatsapp: waResult });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }

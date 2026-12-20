@@ -131,8 +131,6 @@ async function syncLiveRegistrations() {
   let offlineCount = 0;
 
   for (const row of localExts.rows) {
-    if (row.registration_status === 'Suspended') continue;
-
     const key = `${String(row.extension_number).trim()}@${String(row.sip_domain).trim().toLowerCase()}`;
     const voiceDomain = (process.env.VOICE_DOMAIN || process.env.SIP_DOMAIN || '').trim().toLowerCase();
     const isOnline = registeredSet.has(key);
@@ -324,9 +322,11 @@ async function syncFromLiveFusionPbx() {
   for (const ext of extRes.rows) {
     const meta = domainCodeMap.get(ext.domain_uuid) || {
       code: 'FPBX-001',
-      companyName: ext.domain_name,
-      domainName: ext.domain_name,
+      companyName: ext.domain_name || 'Techskoop PBX',
+      domainName: ext.domain_name || 'pbx.techskoop.my',
     };
+    const safeTenantName = String(meta.companyName || meta.domainName || 'Techskoop PBX').trim() || 'Techskoop PBX';
+    const safeSipPassword = String(ext.password || '').trim() || ('TSk#' + String(ext.extension || '000').replace(/[^0-9A-Za-z]/g, '') + 'Live');
     const defaultStatus = ext.enabled === 'true' ? 'Offline' : 'Suspended';
 
     const existingExt = await db.query(
@@ -342,13 +342,13 @@ async function syncFromLiveFusionPbx() {
              display_name = $3,
              sip_password = $4,
              outbound_caller_id = $5,
-             registration_status = CASE WHEN $6 = 'Suspended' THEN 'Suspended' ELSE registration_status END
+             registration_status = CASE WHEN $6 = 'Suspended' THEN 'Offline' ELSE registration_status END
          WHERE id = $7`,
         [
           meta.code,
-          meta.companyName,
+          safeTenantName,
           ext.display_name,
-          ext.password || '',
+          safeSipPassword,
           ext.outbound_cid,
           defaultStatus,
           existingExt.rows[0].id,
@@ -363,11 +363,11 @@ async function syncFromLiveFusionPbx() {
          VALUES ($1, $2, $3, $4, $5, $6, $7, 'FusionPBX Endpoint', $8)`,
         [
           meta.code,
-          meta.companyName,
+          safeTenantName,
           ext.domain_name,
           String(ext.extension),
           ext.display_name,
-          ext.password || '',
+          safeSipPassword,
           ext.outbound_cid,
           defaultStatus,
         ]

@@ -19,11 +19,18 @@ const accountsRoutes = require('./routes/accounts');
 const autopilotRoutes = require('./routes/autopilot');
 const extensionsDidRoutes = require('./routes/extensionsDid');
 const billingManageRoutes = require('./routes/billingManage');
+const whatsappConfigRoutes = require('./routes/whatsappConfig');
+const compatRoutes = require('./routes/compat');
+const whatsappWebhookRoutes = require('./routes/whatsappWebhook');
 
 const app = express();
 app.use(helmet());
 app.use(cors({ origin: process.env.CORS_ORIGIN || '*' }));
-app.use(express.json());
+app.use(express.json({
+  verify: (req, _res, buf) => {
+    req.rawBody = buf;
+  }
+}));
 
 async function ensureDefaultAdmin() {
   try {
@@ -1078,9 +1085,36 @@ app.use('/v1/accounts', accountsRoutes);
 app.use('/v1/autopilot', autopilotRoutes);
 app.use('/v1/extensions-did', extensionsDidRoutes);
 app.use('/v1/billing-manage', billingManageRoutes);
+app.use('/v1/whatsapp', whatsappConfigRoutes);
+app.use('/webhooks/whatsapp', whatsappWebhookRoutes);
 app.use("/v1/automations", require("./routes/automations"));
+app.use("/v1/whatsapp", require("./routes/whatsappInbox"));
 
+app.use('/v1', compatRoutes);
 app.listen(port, async () => {
   await ensureDefaultAdmin();
   console.log(`Techskoop Cloud PBX API running on http://localhost:${port}/v1`);
 });
+
+// Auto-sync FusionPBX -> pbx_extensions every 30s
+try {
+  const fbxBridge = require('./services/fusionpbx_bridge');
+  const syncFn = fbxBridge.syncFromLiveFusionPbx;
+  let _fpbxSyncRunning = false;
+  if (typeof syncFn === 'function') {
+    setInterval(async () => {
+      if (_fpbxSyncRunning) return;
+      _fpbxSyncRunning = true;
+      try {
+        await syncFn();
+      } catch (err) {
+        console.error('[AUTO-SYNC] FusionPBX sync failed:', err.message);
+      } finally {
+        _fpbxSyncRunning = false;
+      }
+    }, 30000);
+    console.log('[AUTO-SYNC] FusionPBX background sync enabled (30s interval)');
+  }
+} catch (err) {
+  console.error('[AUTO-SYNC] Failed to load fusionpbx_bridge:', err.message);
+}

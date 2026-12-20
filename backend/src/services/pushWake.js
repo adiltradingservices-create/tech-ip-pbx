@@ -14,6 +14,10 @@ async function registerDeviceToken({
     throw new Error('userId and deviceId are required.');
   }
   const safePlatform = ALLOWED_PLATFORMS.includes(platform) ? platform : 'android';
+const userCheck = await db.query('SELECT id FROM users WHERE id = $1 LIMIT 1', [userId]);
+if (!userCheck.rows.length) {
+return { skipped: true, reason: 'extension_user_not_in_users_table', user_id: userId, device_id: String(deviceId).trim() };
+}
 
   const res = await db.query(
     `INSERT INTO device_push_tokens (
