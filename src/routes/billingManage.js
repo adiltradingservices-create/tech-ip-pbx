@@ -204,7 +204,7 @@ function streamDocPdf(res, { title, docNo, docDate, dueLabel, dueDate, company, 
   doc.end();
 }
 
-router.get('/quotations/:id/pdf', async (req, res) => {
+router.get('/quotations/:id/pdf', requireAuth, async (req, res) => {
   try {
     const { rows } = await db.query('SELECT * FROM billing_quotations WHERE id = $1 LIMIT 1', [req.params.id]);
     if (!rows.length) return res.status(404).json({ error: 'Quotation not found' });
@@ -229,7 +229,7 @@ router.get('/quotations/:id/pdf', async (req, res) => {
   }
 });
 
-router.get('/invoices/:id/pdf', async (req, res) => {
+router.get('/invoices/:id/pdf', requireAuth, async (req, res) => {
   try {
     const { rows } = await db.query('SELECT * FROM billing_invoices WHERE id = $1 LIMIT 1', [req.params.id]);
     if (!rows.length) return res.status(404).json({ error: 'Invoice not found' });

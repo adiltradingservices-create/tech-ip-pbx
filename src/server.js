@@ -38,7 +38,7 @@ async function ensureDefaultAdmin() {
     await db.query(
       `INSERT INTO users (tenant_code, email, password_hash, role)
        VALUES ($1, $2, $3, $4)
-       ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash`,
+       ON CONFLICT (email) DO NOTHING`,
       ['techskoop_master', 'admin@techskoop.my', hash, 'super_admin']
     );
   } catch (err) {
@@ -562,7 +562,7 @@ app.get('/v1/recordings', requireAuth, async (req, res) => {
   }
 });
 
-app.get('/v1/recordings/stream', async (req, res) => {
+app.get('/v1/recordings/stream', requireAuth, async (req, res) => {
   try {
     const baseDir = pathMod.resolve((process.env.FS_RECORDINGS_DIR || "/var/lib/freeswitch/recordings").trim());
     const relFile = String(req.query.file || "").trim();

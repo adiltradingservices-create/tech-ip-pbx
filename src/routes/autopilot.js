@@ -35,7 +35,7 @@ function maskValue(key, val) {
   try {
     const { rows } = await db.query('SELECT key_name, key_value FROM system_integrations');
     for (const r of rows) {
-      if (r.key_value && INTEGRATION_KEYS.includes(r.key_name)) {
+      if (r.key_value && INTEGRATION_KEYS.includes(r.key_name) && !process.env[r.key_name]) {
         process.env[r.key_name] = r.key_value;
       }
     }
@@ -108,7 +108,7 @@ async function callGemini(prompt, fallbackText) {
   if (!apiKey) return fallbackText;
   try {
     const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`,
+      `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
