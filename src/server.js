@@ -14,6 +14,7 @@ const saasHookRoutes = require('./routes/saasHooks');
 const phase2SoftphoneRoutes = require('./routes/phase2_softphone');
 const livekitRoutes = require('./routes/livekit');
 const opsControlRoutes = require('./routes/opsControl');
+const realtimeRoutes = require('./routes/realtime');
 const autonomousGrowthRoutes = require('./routes/autonomousGrowth');
 const accountsRoutes = require('./routes/accounts');
 const autopilotRoutes = require('./routes/autopilot');
@@ -1078,6 +1079,7 @@ app.use('/v1', saasHookRoutes);
 app.use('/v1', phase2SoftphoneRoutes);
 app.use('/v1/livekit', livekitRoutes);
 app.use('/v1/ops', opsControlRoutes);
+app.use('/v1/realtime', realtimeRoutes);
 app.use('/v1/growth', autonomousGrowthRoutes);
 
 const port = Number(process.env.PORT) || 4000;
