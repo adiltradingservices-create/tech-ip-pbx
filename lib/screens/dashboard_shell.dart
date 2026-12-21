@@ -532,6 +532,47 @@ class _DashboardShellState extends State<DashboardShell>
             onToggleBrightness: () => setState(() => _darkMode = !_darkMode),
             onLogout: widget.onLogout,
             topBarTrailing: [
+              Container(
+                margin: const EdgeInsets.only(right: 6),
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                decoration: BoxDecoration(
+                  color: (_realtimeConnected
+                          ? HdThemeTokens.emeraldLive
+                          : HdThemeTokens.amberWarn)
+                      .withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: (_realtimeConnected
+                            ? HdThemeTokens.emeraldLive
+                            : HdThemeTokens.amberWarn)
+                        .withValues(alpha: 0.5),
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: _realtimeConnected
+                            ? HdThemeTokens.emeraldLive
+                            : HdThemeTokens.amberWarn,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      _realtimeConnected ? 'Live' : 'Polling',
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
               if (extNum.isNotEmpty)
                 Container(
                   margin: const EdgeInsets.only(right: 6),
