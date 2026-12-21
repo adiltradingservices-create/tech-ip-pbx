@@ -8,9 +8,9 @@ const router = express.Router();
 // ---------- GET ALL EXTENSIONS ----------
 router.get('/extensions', requireAuth, async (req, res) => {
   try {
-    const { tenant_code } = req.query;
-    const { rows } = tenant_code
-      ? await db.query('SELECT * FROM pbx_extensions WHERE tenant_code = $1 ORDER BY extension_number ASC', [tenant_code])
+    const targetTenant = req.role === 'super_admin' ? req.query.tenant_code : req.tenantCode;
+    const { rows } = targetTenant
+      ? await db.query('SELECT * FROM pbx_extensions WHERE tenant_code = $1 ORDER BY extension_number ASC', [targetTenant])
       : await db.query('SELECT * FROM pbx_extensions ORDER BY tenant_code ASC, extension_number ASC');
     res.json({ extensions: rows });
   } catch (err) {
@@ -53,9 +53,9 @@ router.delete('/extensions/:id', requireAuth, requireRole('super_admin', 'resell
 // ---------- GET ALL DIDS ----------
 router.get('/dids', requireAuth, async (req, res) => {
   try {
-    const { tenant_code } = req.query;
-    const { rows } = tenant_code
-      ? await db.query('SELECT * FROM pbx_dids WHERE tenant_code = $1 ORDER BY did_number ASC', [tenant_code])
+    const targetTenant = req.role === 'super_admin' ? req.query.tenant_code : req.tenantCode;
+    const { rows } = targetTenant
+      ? await db.query('SELECT * FROM pbx_dids WHERE tenant_code = $1 ORDER BY did_number ASC', [targetTenant])
       : await db.query('SELECT * FROM pbx_dids ORDER BY tenant_code ASC, did_number ASC');
     res.json({ dids: rows });
   } catch (err) {

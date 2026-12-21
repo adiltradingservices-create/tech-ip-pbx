@@ -286,7 +286,11 @@ router.get('/invoices/:tenantCode', requireAuth, requireRole('super_admin', 'ten
 // ---------- PER-TENANT FULL ACCOUNT TELEMETRY ----------
 router.get("/tenants/:code/telemetry", requireAuth, async (req, res) => {
   try {
-    const code = String(req.params.code || "").trim().toUpperCase();
+    const requestedCode = String(req.params.code || "").trim().toUpperCase();
+    if (req.role !== "super_admin" && requestedCode !== String(req.tenantCode || "").trim().toUpperCase()) {
+      return res.status(403).json({ error: "Tenant access denied." });
+    }
+    const code = requestedCode;
     const [tenantRes, extRes, didRes, invRes] = await Promise.all([
       db.query("SELECT * FROM tenants WHERE UPPER(code) = $1 LIMIT 1", [code]),
       db.query(

@@ -700,7 +700,7 @@ app.get('/v1/provision/:macFile', async (req, res, next) => {
     const devRes = await db.query("SELECT * FROM pbx_devices WHERE mac_address = $1 LIMIT 1", [cleanMac]);
     if (devRes.rows.length === 0) return res.status(404).send("# MAC not provisioned");
     const dev = devRes.rows[0];
-    const extRes = await db.query("SELECT * FROM pbx_extensions WHERE extension_number = $1 LIMIT 1", [dev.extension_number]);
+    const extRes = await db.query("SELECT * FROM pbx_extensions WHERE LOWER(sip_domain) = LOWER($1) AND extension_number = $2 LIMIT 1", [dev.sip_domain, dev.extension_number]);
     const ext = extRes.rows[0] || {};
     const sipHost = (process.env.VOICE_DOMAIN || dev.sip_domain || "pbx.techskoop.my").trim();
 
