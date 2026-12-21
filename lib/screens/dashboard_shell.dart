@@ -1,4 +1,5 @@
-﻿import 'package:qr_flutter/qr_flutter.dart';
+import 'dart:async';
+import 'package:qr_flutter/qr_flutter.dart';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -60,6 +61,10 @@ class _DashboardShellState extends State<DashboardShell>
   bool _draftEnableCallRecording = true;
   bool _draftEnableAiArchitect = true;
   bool _draftEnableWallboard = true;
+  StreamSubscription<Map<String, dynamic>>? _sseSub;
+  Timer? _fallbackPollTimer;
+  bool _realtimeConnected = false;
+
 
   @override
   void initState() {
@@ -67,6 +72,7 @@ class _DashboardShellState extends State<DashboardShell>
     WidgetsBinding.instance.addObserver(this);
     installDefaultPbxModules();
     _loadBrandConfig();
+    _startRealtimeStream();
     _initSessionData();
   }
 
@@ -393,9 +399,53 @@ class _DashboardShellState extends State<DashboardShell>
       ),
     );
   }
+  void _startRealtimeStream() {
+    _sseSub?.cancel();
+    _sseSub = widget.api.streamRealtimeEvents().listen((frame) {
+      if (!mounted) return;
+      final event = frame['event']?.toString() ?? '';
+      final data = frame['data'] as Map<String, dynamic>? ?? const {};
+
+      if (event == 'hello' || event == 'heartbeat' || event == 'esl_status') {
+        final isUp = data['connected'] == true;
+        if (_realtimeConnected != isUp) {
+          setState(() => _realtimeConnected = isUp);
+        }
+        if (isUp) {
+          _stopFallbackPolling();
+        } else {
+          _startFallbackPolling();
+        }
+      } else if (event == 'stream_error') {
+        if (_realtimeConnected) {
+          setState(() => _realtimeConnected = false);
+        }
+        _startFallbackPolling();
+      }
+    });
+  }
+
+  void _startFallbackPolling() {
+    if (_fallbackPollTimer != null) return;
+    _fallbackPollTimer = Timer.periodic(
+      const Duration(seconds: 30),
+      (_) {
+        if (!mounted) return;
+        _loadBrandConfig();
+      },
+    );
+  }
+
+  void _stopFallbackPolling() {
+    _fallbackPollTimer?.cancel();
+    _fallbackPollTimer = null;
+  }
+
 
   @override
   void dispose() {
+    _sseSub?.cancel();
+    _stopFallbackPolling();
     WidgetsBinding.instance.removeObserver(this);
     _brandNameCtrl.dispose();
     _taglineCtrl.dispose();

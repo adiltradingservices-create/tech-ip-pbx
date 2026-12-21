@@ -1,4 +1,5 @@
-﻿import 'dart:convert';
+import 'dart:async';
+import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import '../config/api_config.dart';
@@ -948,6 +949,78 @@ class PbxApiService {
       }),
     );
     return _decode(res);
+  }
+
+  Stream<JsonMap> streamRealtimeEvents({
+    String? tenantCode,
+    Duration retryDelay = const Duration(seconds: 3),
+  }) async* {
+    final uri = Uri.parse('${ApiConfig.baseUrl}/realtime/stream');
+    while (true) {
+      final token = await getToken();
+      if (token == null || token.isEmpty) {
+        yield {
+          'event': 'stream_error',
+          'data': {'message': 'Missing auth token', 'reconnecting_in_ms': retryDelay.inMilliseconds},
+        };
+        await Future<void>.delayed(retryDelay);
+        continue;
+      }
+
+      final client = http.Client();
+      try {
+        final request = http.Request('GET', uri)
+          ..headers['Authorization'] = 'Bearer $token'
+          ..headers['Accept'] = 'text/event-stream';
+        if (tenantCode != null && tenantCode.isNotEmpty) {
+          request.headers['x-tenant-id'] = tenantCode;
+        }
+
+        final response = await client.send(request);
+        if (response.statusCode != 200) {
+          throw Exception('SSE status ${response.statusCode}');
+        }
+
+        String eventName = 'message';
+        final dataLines = <String>[];
+
+        await for (final line in response.stream
+            .transform(utf8.decoder)
+            .transform(const LineSplitter())) {
+          if (line.isEmpty) {
+            if (dataLines.isNotEmpty) {
+              final raw = dataLines.join('\n');
+              dataLines.clear();
+              try {
+                final decoded = jsonDecode(raw);
+                yield {
+                  'event': eventName,
+                  'data': decoded is JsonMap ? decoded : {'value': decoded},
+                };
+              } catch (_) {
+                yield {'event': eventName, 'data': {'raw': raw}};
+              }
+            }
+            eventName = 'message';
+          } else if (line.startsWith('event:')) {
+            eventName = line.substring(6).trim();
+          } else if (line.startsWith('data:')) {
+            dataLines.add(line.substring(5).trimLeft());
+          }
+        }
+      } catch (e) {
+        yield {
+          'event': 'stream_error',
+          'data': {
+            'message': e.toString(),
+            'reconnecting_in_ms': retryDelay.inMilliseconds,
+          },
+        };
+      } finally {
+        client.close();
+      }
+      await Future<void>.delayed(retryDelay);
+    }
   }
 }
 
