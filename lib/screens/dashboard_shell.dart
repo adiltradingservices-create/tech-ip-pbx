@@ -64,6 +64,7 @@ class _DashboardShellState extends State<DashboardShell>
   StreamSubscription<Map<String, dynamic>>? _sseSub;
   Timer? _fallbackPollTimer;
   bool _realtimeConnected = false;
+  Timer? _blfRefreshTimer;
 
 
   @override
@@ -412,10 +413,13 @@ class _DashboardShellState extends State<DashboardShell>
           setState(() => _realtimeConnected = isUp);
         }
         if (isUp) {
-          _stopFallbackPolling();
+          _blfRefreshTimer?.cancel();
+    _stopFallbackPolling();
         } else {
           _startFallbackPolling();
         }
+      } else if (event == 'pbx_event') {
+        _scheduleBlfRefresh();
       } else if (event == 'stream_error') {
         if (_realtimeConnected) {
           setState(() => _realtimeConnected = false);
@@ -423,6 +427,19 @@ class _DashboardShellState extends State<DashboardShell>
         _startFallbackPolling();
       }
     });
+  }
+
+  void _scheduleBlfRefresh() {
+    _blfRefreshTimer?.cancel();
+    _blfRefreshTimer = Timer(const Duration(seconds: 1), _refreshExtensionsOnly);
+  }
+
+  Future<void> _refreshExtensionsOnly() async {
+    try {
+      final extensions = await widget.api.fetchExtensions();
+      if (!mounted) return;
+      setState(() => _extensions = extensions);
+    } catch (_) {}
   }
 
   void _startFallbackPolling() {
@@ -445,6 +462,7 @@ class _DashboardShellState extends State<DashboardShell>
   @override
   void dispose() {
     _sseSub?.cancel();
+    _blfRefreshTimer?.cancel();
     _stopFallbackPolling();
     WidgetsBinding.instance.removeObserver(this);
     _brandNameCtrl.dispose();
