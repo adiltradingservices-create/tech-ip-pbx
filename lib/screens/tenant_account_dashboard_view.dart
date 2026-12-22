@@ -1,6 +1,7 @@
-import 'package:flutter/material.dart';
+﻿import 'package:flutter/material.dart';
 import '../services/pbx_api_service.dart';
 import '../theme/corporate_theme.dart';
+import '../widgets/outbound_suspended_banner.dart';
 
 class TenantAccountDashboardView extends StatefulWidget {
   final PbxApiService api;
@@ -164,6 +165,14 @@ class _TenantAccountDashboardViewState extends State<TenantAccountDashboardView>
 
     final title = tenant['company_name']?.toString() ?? widget.companyName ?? widget.tenantCode;
     final sipDomain = tenant['sip_domain']?.toString() ?? '-';
+    final isOutboundSuspended = tenant['outbound_suspended'] == true;
+    final walletBal = double.tryParse(
+      (tenant['wallet_balance_myr'] ?? telemetry['wallet_balance_myr'] ?? '').toString(),
+    );
+    final lowThreshold = double.tryParse(
+      (tenant['low_balance_threshold_myr'] ?? '').toString(),
+    );
+    final billingBlock = tenant['billing_block_seconds']?.toString();
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -184,7 +193,7 @@ class _TenantAccountDashboardViewState extends State<TenantAccountDashboardView>
               style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w800, color: Color(0xFF0F172A)),
             ),
             Text(
-              '${widget.tenantCode} • $sipDomain',
+              '${widget.tenantCode} • $sipDomain${billingBlock != null ? ' • ${billingBlock}s block' : ''}',
               style: const TextStyle(fontSize: 12, color: CorporateTheme.slate500),
             ),
           ],
@@ -214,6 +223,11 @@ class _TenantAccountDashboardViewState extends State<TenantAccountDashboardView>
                   child: ListView(
                     padding: const EdgeInsets.all(20),
                     children: [
+                      OutboundSuspendedBanner(
+                        isSuspended: isOutboundSuspended,
+                        balanceMyr: walletBal,
+                        thresholdMyr: lowThreshold,
+                      ),
                       LayoutBuilder(
                         builder: (context, constraints) {
                           final cols = constraints.maxWidth >= 900
@@ -314,7 +328,7 @@ class _TenantAccountDashboardViewState extends State<TenantAccountDashboardView>
                                           style: const TextStyle(fontWeight: FontWeight.w700, color: Color(0xFF0F172A)),
                                         ),
                                         subtitle: Text(
-                                          '${e['sip_domain'] ?? sipDomain} • ${e['device_type'] ?? 'SIP/WebRTC'}',
+                                          '${e['sip_domain'] ?? sipDomain} • ${(e['device_type']?.toString() ?? 'SIP/WebRTC').replaceAll('FusionPBX Endpoint', 'Cloud PBX Endpoint')}',
                                           style: const TextStyle(fontSize: 12.5, color: CorporateTheme.slate500),
                                         ),
                                         trailing: Container(

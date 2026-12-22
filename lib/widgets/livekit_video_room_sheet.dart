@@ -1,4 +1,4 @@
-﻿import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
+import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:flutter/foundation.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 import 'dart:async';
@@ -761,19 +761,20 @@ class _LiveKitVideoRoomSheetState extends State<LiveKitVideoRoomSheet>
     try {
       if (next) {
         String? sourceId;
-        if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
-          try {
-            const ch = MethodChannel('techskoop_pbx/screen_share');
-            await ch.invokeMethod('startForegroundService');
-            await Future<void>.delayed(const Duration(milliseconds: 250));
-          } catch (_) {}
-        }
+
         if (!kIsWeb &&
             (defaultTargetPlatform == TargetPlatform.windows ||
                 defaultTargetPlatform == TargetPlatform.macOS ||
                 defaultTargetPlatform == TargetPlatform.linux)) {
           sourceId = await _pickDesktopScreenSourceId();
           if (sourceId == null) return;
+        }
+        if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+          try {
+            const ch = MethodChannel('techskoop_pbx/screen_share');
+            await ch.invokeMethod('startForegroundService');
+            await Future<void>.delayed(const Duration(milliseconds: 250));
+          } catch (_) {}
         }
         await lp.setScreenShareEnabled(
           true,
@@ -785,6 +786,13 @@ class _LiveKitVideoRoomSheetState extends State<LiveKitVideoRoomSheet>
           ),
         );
       } else {
+        if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+          try {
+            const ch = MethodChannel('techskoop_pbx/screen_share');
+            await ch.invokeMethod('startForegroundService');
+            await Future<void>.delayed(const Duration(milliseconds: 250));
+          } catch (_) {}
+        }
         await lp.setScreenShareEnabled(false);
         if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
           try {

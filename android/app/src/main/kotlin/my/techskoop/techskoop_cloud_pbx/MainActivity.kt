@@ -3,6 +3,7 @@
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.view.WindowManager
 import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterActivity
@@ -11,20 +12,42 @@ import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
     private val screenShareChannel = "techskoop_pbx/screen_share"
+    private val keepAliveChannel = "techskoop_pbx/keep_alive"
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, screenShareChannel)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "startForegroundService" -> {
-                        val intent = Intent(this, TechskoopScreenShareService::class.java)
-                        ContextCompat.startForegroundService(this, intent)
-                        result.success(true)
+                        try {
+                            val intent = Intent(this, TechskoopScreenShareService::class.java)
+                            ContextCompat.startForegroundService(this, intent)
+                            result.success(true)
+                        } catch (e: Exception) {
+                            Log.e("TechskoopPBX", "startForegroundService failed: ${e.message}", e)
+                            result.success(false)
+                        }
                     }
                     "stopForegroundService" -> {
-                        val intent = Intent(this, TechskoopScreenShareService::class.java)
-                        stopService(intent)
+                        try {
+                            stopService(Intent(this, TechskoopScreenShareService::class.java))
+                        } catch (_: Exception) {}
+                        result.success(true)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, keepAliveChannel)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "start" -> result.success(false)
+                    "stop" -> {
+                        try {
+                            stopService(Intent(this, TechskoopKeepAliveService::class.java))
+                        } catch (_: Exception) {}
                         result.success(true)
                     }
                     else -> result.notImplemented()

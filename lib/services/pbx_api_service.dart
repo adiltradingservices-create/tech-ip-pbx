@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -11,6 +11,8 @@ class PbxApiService {
   static const _tokenKey = 'techskoop_pbx_jwt';
   static const _crmWebhookKey = 'techskoop_pbx_crm_webhook';
   static const _localNotesKey = 'techskoop_pbx_call_notes_v1';
+  static void Function()? onUnauthorized;
+  static bool _handlingUnauthorized = false;
 
   Future<String?> getToken() async {
     final prefs = await SharedPreferences.getInstance();
@@ -63,6 +65,16 @@ class PbxApiService {
       }
     }
     if (res.statusCode >= 400) {
+      if (res.statusCode == 401 && !_handlingUnauthorized) {
+        _handlingUnauthorized = true;
+        clearToken().whenComplete(() {
+          try {
+            onUnauthorized?.call();
+          } finally {
+            _handlingUnauthorized = false;
+          }
+        });
+      }
       final detail =
           (data['error'] ?? data['message'] ?? 'Request failed (${res.statusCode})')
               .toString();
@@ -768,6 +780,26 @@ class PbxApiService {
     return _decode(res);
   }
 
+  Future<JsonMap> updateDidCliVerification(dynamic id, JsonMap payload) async {
+    final uri = Uri.parse('${ApiConfig.baseUrl}/extensions-did/dids/$id/cli-verification');
+    final res = await http.patch(
+      uri,
+      headers: await _headers(),
+      body: jsonEncode(payload),
+    );
+    return _decode(res);
+  }
+
+  Future<JsonMap> updateTenantBillingMode(String code, JsonMap payload) async {
+    final uri = Uri.parse('${ApiConfig.baseUrl}/extensions-did/tenants/${Uri.encodeComponent(code)}/billing-mode');
+    final res = await http.patch(
+      uri,
+      headers: await _headers(),
+      body: jsonEncode(payload),
+    );
+    return _decode(res);
+  }
+
   Future<JsonMap> getBillingSyncSummary() async {
     final uri = Uri.parse('${ApiConfig.baseUrl}/extensions-did/billing-summary');
     final res = await http.get(uri, headers: await _headers());
@@ -852,6 +884,51 @@ class PbxApiService {
       uri,
       headers: await _headers(),
       body: jsonEncode(payload),
+    );
+    return _decode(res);
+  }
+
+  Future<JsonMap> getCdrBillingSummary() async {
+    final uri = Uri.parse('${ApiConfig.baseUrl}/billing-manage/cdr/summary');
+    final res = await http.get(uri, headers: await _headers());
+    return _decode(res);
+  }
+
+  Future<JsonMap> runCdrBilling({bool dryRun = true, int limit = 250}) async {
+    final uri = Uri.parse('${ApiConfig.baseUrl}/billing-manage/cdr/rate');
+    final res = await http.post(
+      uri,
+      headers: await _headers(),
+      body: jsonEncode({'dry_run': dryRun, 'limit': limit}),
+    );
+    return _decode(res);
+  }
+  Future<JsonMap> getTenantWallet(String tenantCode) async {
+    final uri = Uri.parse(
+      '${ApiConfig.baseUrl}/billing-manage/wallet/${Uri.encodeComponent(tenantCode)}',
+    );
+    final res = await http.get(uri, headers: await _headers());
+    return _decode(res);
+  }
+
+  Future<JsonMap> topUpTenantWallet(
+    String tenantCode, {
+    required double amountMyr,
+    String? referenceId,
+    String? notes,
+  }) async {
+    final uri = Uri.parse(
+      '${ApiConfig.baseUrl}/billing-manage/wallet/${Uri.encodeComponent(tenantCode)}/topup',
+    );
+    final res = await http.post(
+      uri,
+      headers: await _headers(),
+      body: jsonEncode({
+        'amount_myr': amountMyr,
+        if (referenceId != null && referenceId.isNotEmpty)
+          'reference_id': referenceId,
+        if (notes != null && notes.isNotEmpty) 'notes': notes,
+      }),
     );
     return _decode(res);
   }
@@ -971,7 +1048,9 @@ class PbxApiService {
       try {
         final request = http.Request('GET', uri)
           ..headers['Authorization'] = 'Bearer $token'
-          ..headers['Accept'] = 'text/event-stream';
+          ..headers['Accept'] = 'text/event-stream'
+          ..headers['Cache-Control'] = 'no-cache'
+          ..headers['Accept-Encoding'] = 'identity';
         if (tenantCode != null && tenantCode.isNotEmpty) {
           request.headers['x-tenant-id'] = tenantCode;
         }
@@ -1022,5 +1101,49 @@ class PbxApiService {
       await Future<void>.delayed(retryDelay);
     }
   }
-}
 
+  Future<JsonMap> getSipTrunks() async {
+    final res = await http.get(
+      Uri.parse('${ApiConfig.baseUrl}/trunks'),
+      headers: await _headers(),
+    );
+    if (res.statusCode >= 400) {
+      throw Exception('Failed to load SIP trunks (${res.statusCode}): ${res.body}');
+    }
+    return jsonDecode(res.body) as JsonMap;
+  }
+
+  Future<JsonMap> saveSipTrunk(JsonMap payload) async {
+    final res = await http.post(
+      Uri.parse('${ApiConfig.baseUrl}/trunks'),
+      headers: await _headers(),
+      body: jsonEncode(payload),
+    );
+    if (res.statusCode >= 400) {
+      throw Exception('Failed to save SIP trunk (${res.statusCode}): ${res.body}');
+    }
+    return jsonDecode(res.body) as JsonMap;
+  }
+
+  Future<JsonMap> deleteSipTrunk(String gatewayUuid) async {
+    final res = await http.delete(
+      Uri.parse('${ApiConfig.baseUrl}/trunks/${Uri.encodeComponent(gatewayUuid)}'),
+      headers: await _headers(),
+    );
+    if (res.statusCode >= 400) {
+      throw Exception('Failed to delete SIP trunk (${res.statusCode}): ${res.body}');
+    }
+    return jsonDecode(res.body) as JsonMap;
+  }
+
+  Future<JsonMap> rescanSipTrunks() async {
+    final res = await http.post(
+      Uri.parse('${ApiConfig.baseUrl}/trunks/rescan'),
+      headers: await _headers(),
+    );
+    if (res.statusCode >= 400) {
+      throw Exception('Failed to rescan Sofia (${res.statusCode}): ${res.body}');
+    }
+    return jsonDecode(res.body) as JsonMap;
+  }
+}

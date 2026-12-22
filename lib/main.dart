@@ -1,4 +1,4 @@
-import 'dart:async';
+﻿import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'config/api_config.dart';
@@ -47,17 +47,32 @@ class _TechskoopCloudPbxAppState extends State<TechskoopCloudPbxApp>
     'company_name': 'Techskoop Cloud IP PBX',
     'primary_color': '#1D4ED8',
   };
+  final GlobalKey<ScaffoldMessengerState> _scaffoldMessengerKey =
+      GlobalKey<ScaffoldMessengerState>();
   Map<String, dynamic>? _bootstrap;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    PbxApiService.onUnauthorized = () {
+      if (!mounted || _bootstrap == null) return;
+      setState(() => _bootstrap = null);
+      _scaffoldMessengerKey.currentState
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Session expired. Please sign in again.'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+    };
     _bootstrapApp();
   }
 
   @override
   void dispose() {
+    PbxApiService.onUnauthorized = null;
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -138,6 +153,7 @@ class _TechskoopCloudPbxAppState extends State<TechskoopCloudPbxApp>
     final seedColor = _parseHexColor(_brand['primary_color']?.toString());
 
     return MaterialApp(
+      scaffoldMessengerKey: _scaffoldMessengerKey,
       title: _brand['company_name']?.toString() ?? 'Techskoop Cloud IP PBX',
       debugShowCheckedModeBanner: false,
       theme: HdThemeTokens.buildHdTheme(

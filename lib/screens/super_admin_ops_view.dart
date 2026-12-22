@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../services/pbx_api_service.dart';
+import '../widgets/wallet_balance_card.dart';
 import '../theme/corporate_theme.dart';
 import 'tenant_account_dashboard_view.dart';
 
@@ -38,6 +39,7 @@ class _SuperAdminOpsViewState extends State<SuperAdminOpsView>
   List<dynamic> _invoices = [];
   List<dynamic> _adjustments = [];
   List<dynamic> _payments = [];
+  String _selectedWalletTenant = 'TSK-PBX';
   Map<String, dynamic> _summary = {};
 
   // Editable Company Profile Controllers
@@ -93,6 +95,163 @@ class _SuperAdminOpsViewState extends State<SuperAdminOpsView>
     _stateCtrl.text = (_companyProfile['state'] ?? 'Selangor').toString();
     _postcodeCtrl.text = (_companyProfile['postcode'] ?? '').toString();
     _sstRegistered = _companyProfile['sst_registered'] == true;
+  }
+
+  Map<String, dynamic> _cdrTotals = {};
+  List<dynamic> _cdrRecent = [];
+  bool _cdrLoaded = false;
+  bool _cdrBusy = false;
+
+  Future<void> _loadCdrBilling() async {
+    if (_cdrBusy) return;
+    setState(() {
+      _cdrBusy = true;
+      _cdrLoaded = true;
+    });
+    try {
+      final res = await widget.api.getCdrBillingSummary();
+      if (!mounted) return;
+      setState(() {
+        _cdrTotals = (res['totals'] is Map) ? Map<String, dynamic>.from(res['totals'] as Map) : {};
+        _cdrRecent = (res['recent'] is List) ? (res['recent'] as List) : [];
+      });
+    } catch (e) {
+      if (mounted) _snack(e.toString(), error: true);
+    } finally {
+      if (mounted) setState(() => _cdrBusy = false);
+    }
+  }
+
+  Future<void> _runCdrBilling({required bool dryRun}) async {
+    if (_cdrBusy) return;
+    setState(() => _cdrBusy = true);
+    try {
+      final r = await widget.api.runCdrBilling(dryRun: dryRun, limit: 250);
+      if (!mounted) return;
+      final label = dryRun ? 'Dry-Run' : 'Live Rating';
+      _snack(
+        '$label: scanned ${r['scanned'] ?? 0}, rated ${r['rated'] ?? 0}, '
+        'retail RM ${r['total_retail_myr'] ?? 0}, margin RM ${r['total_margin_myr'] ?? 0}',
+      );
+      if (!dryRun) {
+        final res = await widget.api.getCdrBillingSummary();
+        if (mounted) {
+          setState(() {
+            _cdrTotals = (res['totals'] is Map) ? Map<String, dynamic>.from(res['totals'] as Map) : {};
+            _cdrRecent = (res['recent'] is List) ? (res['recent'] as List) : [];
+          });
+        }
+      }
+    } catch (e) {
+      if (mounted) _snack(e.toString(), error: true);
+    } finally {
+      if (mounted) setState(() => _cdrBusy = false);
+    }
+  }
+
+  Widget _buildCdrRatingCard() {
+    if (!_cdrLoaded) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && !_cdrLoaded) _loadCdrBilling();
+      });
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            const Expanded(
+              child: Text(
+                'CDR Rating & Margin (Outbound Billing)',
+                style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Refresh CDR Summary',
+              onPressed: _cdrBusy ? null : _loadCdrBilling,
+              icon: const Icon(Icons.refresh_rounded, size: 19),
+            ),
+            const SizedBox(width: 6),
+            OutlinedButton.icon(
+              onPressed: _cdrBusy ? null : () => _runCdrBilling(dryRun: true),
+              icon: const Icon(Icons.science_outlined, size: 16),
+              label: const Text('Dry-Run'),
+            ),
+            const SizedBox(width: 8),
+            FilledButton.icon(
+              onPressed: _cdrBusy ? null : () => _runCdrBilling(dryRun: false),
+              icon: const Icon(Icons.play_arrow_rounded, size: 18),
+              label: const Text('Rate Now'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        _responsiveKpiGrid([
+          _kpi(
+            'Rated Calls',
+            '${_cdrTotals['rated_calls'] ?? 0}',
+            '${_cdrTotals['total_raw_billsec'] ?? 0}s raw -> ${_cdrTotals['total_billed_seconds'] ?? 0}s billed',
+            const Color(0xFF2563EB),
+            Icons.call_made_rounded,
+          ),
+          _kpi(
+            'Wholesale Cost',
+            'RM ${_cdrTotals['total_wholesale_myr'] ?? '0.0000'}',
+            'Carrier cost',
+            const Color(0xFFD97706),
+            Icons.trending_down_rounded,
+          ),
+          _kpi(
+            'Retail Charge',
+            'RM ${_cdrTotals['total_retail_myr'] ?? '0.0000'}',
+            'Billed to wallet',
+            const Color(0xFF059669),
+            Icons.payments_rounded,
+          ),
+          _kpi(
+            'Gross Margin',
+            'RM ${_cdrTotals['total_margin_myr'] ?? '0.0000'}',
+            'Retail - Wholesale',
+            CorporateTheme.brandCyan,
+            Icons.show_chart_rounded,
+          ),
+        ]),
+        if (_cdrRecent.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Card(
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: DataTable(
+                columnSpacing: 16,
+                horizontalMargin: 12,
+                columns: const [
+                  DataColumn(label: Text('Tenant')),
+                  DataColumn(label: Text('Destination')),
+                  DataColumn(label: Text('Type')),
+                  DataColumn(label: Text('Raw / Billed')),
+                  DataColumn(label: Text('Wholesale')),
+                  DataColumn(label: Text('Retail')),
+                  DataColumn(label: Text('Margin')),
+                ],
+                rows: _cdrRecent.map((raw) {
+                  final r = Map<String, dynamic>.from(raw as Map);
+                  return DataRow(cells: [
+                    DataCell(Text('${r['tenant_code'] ?? ''}')),
+                    DataCell(Text('${r['destination_number'] ?? ''}')),
+                    DataCell(Text('${r['destination_type'] ?? 'fixed'}'.toUpperCase())),
+                    DataCell(Text('${r['raw_billsec'] ?? 0}s -> ${r['billed_seconds'] ?? 0}s (${r['billing_block_seconds'] ?? 30}s)')),
+                    DataCell(Text('RM ${r['wholesale_cost_myr'] ?? '0.0000'}')),
+                    DataCell(Text('RM ${r['retail_charge_myr'] ?? '0.0000'}')),
+                    DataCell(Text('RM ${r['margin_myr'] ?? '0.0000'}')),
+                  ]);
+                }).toList(),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
   }
 
   Future<void> _loadAll() async {
@@ -529,9 +688,9 @@ class _SuperAdminOpsViewState extends State<SuperAdminOpsView>
                   initialValue: docType,
                   decoration: const InputDecoration(labelText: 'LHDN Document Type'),
                   items: const [
-                    DropdownMenuItem(value: '02', child: Text('02 — Credit Note (reduce balance)')),
-                    DropdownMenuItem(value: '03', child: Text('03 — Debit Note (add charge)')),
-                    DropdownMenuItem(value: '04', child: Text('04 — Refund Note')),
+                    DropdownMenuItem(value: '02', child: Text('02 â€” Credit Note (reduce balance)')),
+                    DropdownMenuItem(value: '03', child: Text('03 â€” Debit Note (add charge)')),
+                    DropdownMenuItem(value: '04', child: Text('04 â€” Refund Note')),
                   ],
                   onChanged: (v) {
                     if (v != null) setDlg(() => docType = v);
@@ -890,10 +1049,60 @@ class _SuperAdminOpsViewState extends State<SuperAdminOpsView>
             const SizedBox(height: 14),
             Card(child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [const Text('Self-Heal Report', style: TextStyle(fontWeight: FontWeight.w700)), for (final a in _lastHealActions) Text('• $a')]))),
           ],
-          const SizedBox(height: 18),
+      const SizedBox(height: 18),
+      if (filtered.isNotEmpty) ...[
           Row(
             children: [
-              const Expanded(child: Text('Commercial Tenant Accounts', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
+              const Text(
+                'Selected Tenant Wallet:',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 480),
+                child: DropdownButtonFormField<String>(
+                  initialValue: filtered.any((raw) => raw['code']?.toString() == _selectedWalletTenant)
+                      ? _selectedWalletTenant
+                      : ((filtered.first as Map)['code']?.toString() ?? 'TSK-PBX'),
+                  isDense: true,
+                    isExpanded: true,
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                    contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  ),
+                  items: [
+                    for (final raw in filtered)
+                      DropdownMenuItem<String>(
+                        value: raw['code']?.toString() ?? '',
+                        child: Text(
+                          '${raw['code'] ?? ''} — ${raw['company_name'] ?? ''}',
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null && v.isNotEmpty) {
+                      setState(() => _selectedWalletTenant = v);
+                    }
+                  },
+                ),
+              ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          WalletBalanceCard(
+            key: ValueKey(_selectedWalletTenant),
+            api: widget.api,
+            tenantCode: _selectedWalletTenant,
+            canTopUp: true,
+          ),
+        ],
+      const SizedBox(height: 18),
+      Row(
+        children: [
+          const Expanded(child: Text('Commercial Tenant Accounts', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700))),
               SizedBox(width: 240, child: TextField(decoration: const InputDecoration(hintText: 'Search tenant...', prefixIcon: Icon(Icons.search_rounded, size: 18), isDense: true), onChanged: (v) => setState(() => _searchQuery = v))),
             ],
           ),
@@ -956,6 +1165,12 @@ class _SuperAdminOpsViewState extends State<SuperAdminOpsView>
                           icon: const Icon(Icons.analytics_outlined, size: 19),
                         ),
                         const SizedBox(width: 4),
+                        IconButton(
+                          tooltip: 'Carrier Billing Mode & Block',
+                          visualDensity: VisualDensity.compact,
+                          onPressed: () => _showCarrierBillingModeDialog(t),
+                          icon: const Icon(Icons.settings_phone_rounded, size: 19),
+                        ),
                         IconButton.filled(
                           tooltip: 'Manage Tenant Plan',
                           visualDensity: VisualDensity.compact,
@@ -1235,6 +1450,8 @@ class _SuperAdminOpsViewState extends State<SuperAdminOpsView>
             _kpi('SST (6% + 8%)', 'RM ${_summary['total_sst_myr'] ?? '0.00'}', '6%: RM ${_summary['total_sst_6_myr'] ?? '0.00'} | 8%: RM ${_summary['total_sst_8_myr'] ?? '0.00'}', CorporateTheme.brandCyan, Icons.percent_rounded),
           ]),
           const SizedBox(height: 22),
+          _buildCdrRatingCard(),
+          const SizedBox(height: 22),
           Card(
             child: Padding(
               padding: const EdgeInsets.all(20),
@@ -1334,5 +1551,90 @@ class _SuperAdminOpsViewState extends State<SuperAdminOpsView>
         ),
       ),
     );
+  }
+
+  Future<void> _showCarrierBillingModeDialog(Map<String, dynamic> tenant) async {
+    final code = tenant['code']?.toString() ?? '';
+    final company = tenant['company_name']?.toString() ?? code;
+    String mode = (tenant['carrier_billing_mode']?.toString() ?? 'master_ip_auth');
+    if (mode != 'master_ip_auth' && mode != 'tenant_sip_creds') {
+      mode = 'master_ip_auth';
+    }
+    final blockCtrl = TextEditingController(
+      text: (tenant['billing_block_seconds'] ?? 30).toString(),
+    );
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: Text('Carrier Billing â€” $company ($code)'),
+          content: SizedBox(
+            width: 420,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DropdownButtonFormField<String>(
+                  isExpanded: true,
+                  initialValue: mode,
+                  decoration: const InputDecoration(
+                    labelText: 'Carrier Auth / Billing Mode',
+                    border: OutlineInputBorder(),
+                  ),
+                  items: const [
+                    DropdownMenuItem(
+                      value: 'master_ip_auth',
+                      child: Text('Master IP Auth (Single Billing Account)'),
+                    ),
+                    DropdownMenuItem(
+                      value: 'tenant_sip_creds',
+                      child: Text('Per-Tenant SIP Credentials (Separate Billing)'),
+                    ),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setD(() => mode = v);
+                  },
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: blockCtrl,
+                  keyboardType: TextInputType.number,
+                  decoration: const InputDecoration(
+                    labelText: 'Billing Block (seconds, e.g. 20 / 30 / 60)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                try {
+                  final block = int.tryParse(blockCtrl.text.trim()) ?? 30;
+                  await widget.api.updateTenantBillingMode(code, {
+                    'carrier_billing_mode': mode,
+                    'billing_block_seconds': block < 1 ? 1 : block,
+                  });
+                  if (ctx.mounted) Navigator.pop(ctx, true);
+                } catch (e) {
+                  _snack(e.toString(), error: true);
+                }
+              },
+              child: const Text('Save Billing Mode'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (saved == true) {
+      await _loadAll();
+      _snack('Updated carrier billing mode for $code');
+    }
   }
 }

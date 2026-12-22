@@ -458,6 +458,16 @@ class _ExtensionsDidViewState extends State<ExtensionsDidView>
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
+                IconButton(
+                  tooltip: d['telco_bill_verified'] == true
+                      ? 'CLI Verified (Masking: ${d['cli_masking_enabled'] == true ? 'ON' : 'OFF'})'
+                      : 'Verify Telco Bill / CLI Masking',
+                  icon: Icon(
+                    d['telco_bill_verified'] == true ? Icons.verified_user : Icons.shield_outlined,
+                    color: d['telco_bill_verified'] == true ? Colors.green : Colors.orange,
+                  ),
+                  onPressed: () => _editDidCliVerification(d),
+                ),
                 IconButton(tooltip: 'Edit', icon: const Icon(Icons.edit), onPressed: () => _editDid(d)),
                 IconButton(
                   tooltip: 'Delete',
@@ -473,5 +483,84 @@ class _ExtensionsDidViewState extends State<ExtensionsDidView>
         );
       },
     );
+  }
+
+  Future<void> _editDidCliVerification(Map<String, dynamic> did) async {
+    bool verified = did['telco_bill_verified'] == true;
+    bool masking = verified && (did['cli_masking_enabled'] == true);
+    final refCtrl = TextEditingController(text: (did['telco_bill_ref'] ?? '').toString());
+    final whCostCtrl = TextEditingController(text: '');
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setD) => AlertDialog(
+          title: Text('CLI Masking — ${did['did_number']}'),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Telco Bill Verified'),
+                    subtitle: const Text('Required by MCMC before enabling custom CLI masking'),
+                    value: verified,
+                    onChanged: (v) => setD(() {
+                      verified = v;
+                      if (!v) masking = false;
+                    }),
+                  ),
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('CLI Masking Enabled'),
+                    subtitle: const Text('Send verified DID in From header'),
+                    value: masking,
+                    onChanged: verified ? (v) => setD(() => masking = v) : null,
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: refCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'Telco Bill Reference / File Note',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: whCostCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Wholesale DID Cost (RM/mo)',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () async {
+                await widget.api.updateDidCliVerification(did['id'], {
+                  'telco_bill_verified': verified,
+                  'telco_bill_ref': refCtrl.text.trim(),
+                  'cli_masking_enabled': verified ? masking : false,
+                  'wholesale_cost_myr': double.tryParse(whCostCtrl.text.trim()),
+                });
+                if (ctx.mounted) Navigator.pop(ctx, true);
+              },
+              child: const Text('Save Verification'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (saved == true) {
+      await _loadAll();
+    }
   }
 }

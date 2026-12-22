@@ -1,10 +1,11 @@
-import 'tenant_account_dashboard_view.dart';
+﻿import 'tenant_account_dashboard_view.dart';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../models/tenant_brand_config.dart';
 import '../services/pbx_api_service.dart';
 import '../theme/corporate_theme.dart';
+import '../widgets/wallet_balance_card.dart';
 
 class TenantBillingPortalView extends StatefulWidget {
   final PbxApiService api;
@@ -79,11 +80,14 @@ class _TenantBillingPortalViewState extends State<TenantBillingPortalView> {
         } catch (_) {}
       }
 
-      final meta = (matched?['metadata_json'] as Map?) ?? {};
-      final rawBal = meta['wallet_balance_myr'] ??
-          matched?['wallet_balance'] ??
-          widget.profile['wallet_balance_myr'] ??
-          25.00;
+      double realWalletBal = 0.00;
+      if (_tenantCode.isNotEmpty) {
+        try {
+          final wRes = await widget.api.getTenantWallet(_tenantCode);
+          realWalletBal = (wRes['balance_myr'] as num?)?.toDouble() ?? 0.00;
+        } catch (_) {}
+      }
+      final rawBal = realWalletBal;
 
       if (!mounted) return;
       setState(() {
@@ -132,24 +136,18 @@ class _TenantBillingPortalViewState extends State<TenantBillingPortalView> {
   Future<void> _submitWalletTopUp() async {
     setState(() => _processing = true);
     try {
-      final currentTier =
-          ((_tenantRecord?['metadata_json'] as Map?)?['plan_tier'] ??
-                  widget.profile['plan_tier'] ??
-                  'growth_pro')
-              .toString();
-      await widget.api.activateTenantPlan(
-        tenantCode: _tenantCode,
-        planTier: currentTier,
-        provider:
-            '${_selectedTopUpMethod}_topup_${_selectedTopUpAmount.toInt()}',
-        seatCount:
-            widget.activeExtensionCount > 0 ? widget.activeExtensionCount : 10,
+      await widget.api.topUpTenantWallet(
+        _tenantCode,
+        amountMyr: _selectedTopUpAmount,
+        referenceId:
+            '${_selectedTopUpMethod}_${DateTime.now().millisecondsSinceEpoch}',
+        notes:
+            'Wallet top-up via ${_selectedTopUpMethod.toUpperCase()} (Billing Portal)',
       );
+      await _loadBillingState();
+      widget.onBillingUpdated?.call();
       if (!mounted) return;
-      setState(() {
-        _walletBalanceMyr += _selectedTopUpAmount;
-        _processing = false;
-      });
+      setState(() => _processing = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -180,7 +178,7 @@ class _TenantBillingPortalViewState extends State<TenantBillingPortalView> {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                'LHDN MyInvois • ${invoice['invoice_number'] ?? 'Receipt'}',
+                'LHDN MyInvois â€¢ ${invoice['invoice_number'] ?? 'Receipt'}',
                 style: const TextStyle(fontSize: 16),
               ),
             ),
@@ -275,6 +273,11 @@ class _TenantBillingPortalViewState extends State<TenantBillingPortalView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          WalletBalanceCard(
+            api: widget.api,
+            tenantCode: _tenantCode,
+          ),
+          const SizedBox(height: 16),
           Row(
             children: [
               const Expanded(
@@ -314,7 +317,7 @@ class _TenantBillingPortalViewState extends State<TenantBillingPortalView> {
               _summaryCard(
                 title: 'Active Subscription',
                 value: activeTier,
-                subtitle: 'Status: $status • ${widget.activeDomain}',
+                subtitle: 'Status: $status â€¢ ${widget.activeDomain}',
                 color: const Color(0xFF1D4ED8),
                 icon: Icons.workspace_premium_rounded,
               ),

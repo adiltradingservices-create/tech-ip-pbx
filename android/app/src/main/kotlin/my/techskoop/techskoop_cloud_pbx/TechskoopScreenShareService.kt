@@ -8,12 +8,14 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.util.Log
 import androidx.core.app.NotificationCompat
 
 class TechskoopScreenShareService : Service() {
     companion object {
         const val CHANNEL_ID = "techskoop_screen_share_channel"
         const val NOTIF_ID = 9412
+        private const val TAG = "TechskoopScreenShare"
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -27,14 +29,20 @@ class TechskoopScreenShareService : Service() {
             .setOngoing(true)
             .build()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIF_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
-            )
-        } else {
-            startForeground(NOTIF_ID, notification)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(
+                    NOTIF_ID,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION
+                )
+            } else {
+                startForeground(NOTIF_ID, notification)
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Screen share FGS failed: ${e.message}", e)
+            stopSelf()
+            return START_NOT_STICKY
         }
         return START_NOT_STICKY
     }

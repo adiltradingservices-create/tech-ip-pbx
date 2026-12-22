@@ -1,5 +1,6 @@
 import '../../modules/billing_packages/billing_packages_module.dart';
 import '../../modules/extensions_did/extensions_did_module.dart';
+import '../../modules/sip_trunks/sip_trunks_module.dart';
 import '../../modules/automations/automations_module.dart';
 import '../../modules/ai_command_center/ai_command_center_module.dart';
 import '../../modules/device_provisioning/device_provisioning_module.dart';
@@ -33,6 +34,7 @@ void installDefaultPbxModules() {
     BrandStudioModule(),
     DeviceProvisioningModule(),
     ExtensionsDidModule(),
+        SipTrunksModule(),
   AutomationsModule(),
     BillingPackagesModule(),
   ]);

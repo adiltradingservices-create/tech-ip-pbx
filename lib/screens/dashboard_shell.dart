@@ -74,6 +74,7 @@ class _DashboardShellState extends State<DashboardShell>
     installDefaultPbxModules();
     _loadBrandConfig();
     _startRealtimeStream();
+    // _setKeepAlive(true); // Disabled until Android 14+ notification permission flow is added
     _initSessionData();
   }
 
@@ -400,6 +401,16 @@ class _DashboardShellState extends State<DashboardShell>
       ),
     );
   }
+  static const MethodChannel _keepAliveChannel =
+      MethodChannel('techskoop_pbx/keep_alive');
+
+  Future<void> _setKeepAlive(bool enabled) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) return;
+    try {
+      await _keepAliveChannel.invokeMethod(enabled ? 'start' : 'stop');
+    } catch (_) {}
+  }
+
   void _startRealtimeStream() {
     _sseSub?.cancel();
     _sseSub = widget.api.streamRealtimeEvents().listen((frame) {
@@ -461,6 +472,7 @@ class _DashboardShellState extends State<DashboardShell>
 
   @override
   void dispose() {
+    _setKeepAlive(false);
     _sseSub?.cancel();
     _blfRefreshTimer?.cancel();
     _stopFallbackPolling();

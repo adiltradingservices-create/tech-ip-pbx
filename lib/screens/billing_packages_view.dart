@@ -53,6 +53,12 @@ class _BillingPackagesViewState extends State<BillingPackagesView> {
     final priceCtrl = TextEditingController(text: (existing?['monthly_price_myr'] ?? 99).toString());
     final setupCtrl = TextEditingController(text: (existing?['setup_fee_myr'] ?? 0).toString());
     final taxCtrl = TextEditingController(text: (existing?['tax_rate'] ?? 8).toString());
+    final blockCtrl = TextEditingController(text: (existing?['billing_block_seconds'] ?? 30).toString());
+    final whDidCtrl = TextEditingController(text: (existing?['wholesale_did_cost_myr'] ?? 25.00).toString());
+    final whFixedCtrl = TextEditingController(text: (existing?['wholesale_fixed_rate_myr'] ?? 0.05).toString());
+    final whMobileCtrl = TextEditingController(text: (existing?['wholesale_mobile_rate_myr'] ?? 0.08).toString());
+    final rtFixedCtrl = TextEditingController(text: (existing?['retail_fixed_rate_myr'] ?? 0.10).toString());
+    final rtMobileCtrl = TextEditingController(text: (existing?['retail_mobile_rate_myr'] ?? 0.15).toString());
     bool active = existing?['active'] == false ? false : true;
 
     final saved = await showDialog<bool>(
@@ -143,6 +149,84 @@ class _BillingPackagesViewState extends State<BillingPackagesView> {
                       ),
                     ],
                   ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: blockCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Billing Block (sec)',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: whDidCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Wholesale DID (RM)',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: whFixedCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Wh. Fixed (/min)',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: rtFixedCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Retail Fixed (/min)',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: whMobileCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Wh. Mobile (/min)',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextField(
+                          controller: rtMobileCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(
+                            labelText: 'Retail Mobile (/min)',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 6),
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
@@ -167,6 +251,12 @@ class _BillingPackagesViewState extends State<BillingPackagesView> {
                   'monthly_price_myr': double.tryParse(priceCtrl.text.trim()) ?? 99,
                   'setup_fee_myr': double.tryParse(setupCtrl.text.trim()) ?? 0,
                   'tax_rate': double.tryParse(taxCtrl.text.trim()) ?? 8,
+                  'billing_block_seconds': int.tryParse(blockCtrl.text.trim()) ?? 30,
+                  'wholesale_did_cost_myr': double.tryParse(whDidCtrl.text.trim()) ?? 25.00,
+                  'wholesale_fixed_rate_myr': double.tryParse(whFixedCtrl.text.trim()) ?? 0.05,
+                  'wholesale_mobile_rate_myr': double.tryParse(whMobileCtrl.text.trim()) ?? 0.08,
+                  'retail_fixed_rate_myr': double.tryParse(rtFixedCtrl.text.trim()) ?? 0.10,
+                  'retail_mobile_rate_myr': double.tryParse(rtMobileCtrl.text.trim()) ?? 0.15,
                   'active': active,
                 });
                 if (ctx.mounted) Navigator.pop(ctx, true);
@@ -261,7 +351,7 @@ class _BillingPackagesViewState extends State<BillingPackagesView> {
                                 title: Text('${p['name']} (${p['code']})',
                                     style: const TextStyle(fontWeight: FontWeight.w600)),
                                 subtitle: Text(
-                                  'RM ${p['monthly_price_myr']}/mo • Setup RM ${p['setup_fee_myr']} • ${p['seat_limit']} seats • Tax ${p['tax_rate']}%'
+                                  'RM ${p['monthly_price_myr']}/mo • Setup RM ${p['setup_fee_myr']} • ${p['seat_limit']} seats • Tax ${p['tax_rate']}% | Block ${p['billing_block_seconds'] ?? 30}s | Fix RM ${p['retail_fixed_rate_myr'] ?? '0.10'} / Mob RM ${p['retail_mobile_rate_myr'] ?? '0.15'}'
                                   '${(p['description'] ?? '').toString().isNotEmpty ? '\n${p['description']}' : ''}',
                                 ),
                                 isThreeLine: (p['description'] ?? '').toString().isNotEmpty,
